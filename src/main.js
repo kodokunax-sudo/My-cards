@@ -240,11 +240,11 @@ if (!isCoarseDevice) {
 // ---------- графика, дальность прорисовки и адаптивная производительность ----------
 const QUALITY = {
   low: {
-    pr: 0.72, bloom: false, cubeInterval: 30, cubeSize: 64,
+    pr: 0.9, bloom: false, cubeInterval: 30, cubeSize: 64,
     shadow: 512, shadows: false, reflections: false, particles: false,
   },
   medium: {
-    pr: 0.82, bloom: false, cubeInterval: 20, cubeSize: 64,
+    pr: 0.95, bloom: false, cubeInterval: 20, cubeSize: 64,
     shadow: 768, shadows: true, reflections: false, particles: false,
   },
   high: {
@@ -361,7 +361,7 @@ function applyQuality() {
   const profile = QUALITY[quality];
   renderer.setPixelRatio(Math.min(
     window.devicePixelRatio || 1,
-    isCoarseDevice ? Math.min(profile.pr, 0.48) : profile.pr
+    isCoarseDevice ? Math.min(profile.pr, 0.9) : profile.pr
   ));
   if (bloom) bloom.enabled = graphicsOptions.bloom;
   renderer.shadowMap.enabled = graphicsOptions.shadows;
