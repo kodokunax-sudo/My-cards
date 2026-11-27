@@ -170,6 +170,7 @@ if (previousSave?.session?.player) {
 
 const wildlife = createWildlife(scene, world, camera, player, hud, {
   mobile: isCoarseDevice,
+  onDamage: () => survival?.changeRecovery?.(-35),
 });
 wildlife.restoreState(previousSave?.session?.wildlife);
 
