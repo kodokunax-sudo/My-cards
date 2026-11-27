@@ -13,6 +13,7 @@ export function createHud() {
     oxygenText: document.getElementById('oxygen-text'),
     oxygenFill: document.getElementById('oxygen-fill'),
     health: document.getElementById('health-hearts'),
+    damageFlash: document.getElementById('damage-flash'),
     hunger: document.getElementById('hunger-indicator'),
     hungerFill: document.getElementById('hunger-fill'),
     hungerText: document.getElementById('hunger-text'),
@@ -24,6 +25,7 @@ export function createHud() {
 
   let toastTimer = 0;
   let healthHitTimer = 0;
+  let damageFlashTimer = 0;
   let lastHungerPercent = -1;
   let lastClockText = '';
   const fmt = (v) => v.toFixed(1).replace('.', ',');
@@ -98,6 +100,16 @@ export function createHud() {
           el.health?.classList.remove('hurt');
           healthHitTimer = 0;
         }, 650);
+        if (el.damageFlash) {
+          if (damageFlashTimer) clearTimeout(damageFlashTimer);
+          el.damageFlash.classList.remove('active');
+          void el.damageFlash.offsetWidth;
+          el.damageFlash.classList.add('active');
+          damageFlashTimer = setTimeout(() => {
+            el.damageFlash?.classList.remove('active');
+            damageFlashTimer = 0;
+          }, 430);
+        }
       }
     },
     setHunger(value, maximum = 100) {
