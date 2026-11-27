@@ -777,6 +777,32 @@ kbd {
   pointer-events: none;
 }
 #survival-hit { display: none; }
+.survival-sleep-button {
+  position: fixed;
+  left: 50%;
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 72px));
+  z-index: 20;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  padding: 10px 20px;
+  border: 1px solid rgba(241, 220, 168, .78);
+  border-radius: 999px;
+  color: #fff7df;
+  background: rgba(37, 42, 32, .94);
+  box-shadow: 0 5px 20px rgba(0,0,0,.42);
+  font: 850 12px/1 system-ui,sans-serif;
+  letter-spacing: .12em;
+  cursor: pointer;
+}
+.survival-sleep-button:hover { background: rgba(73, 79, 54, .98); }
+.survival-sleep-button[hidden] { display: none; }
+@media (max-width: 720px) {
+  .survival-sleep-button {
+    bottom: max(104px, calc(env(safe-area-inset-bottom) + 98px));
+    padding: 12px 23px;
+    font-size: 13px;
+  }
+}
 @media (max-width: 720px) {
   #survival-toggle {
     top: 154px;
