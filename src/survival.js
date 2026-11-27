@@ -2494,11 +2494,16 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       if (critical) spawnCriticalParticles(criticalPosition);
       if (result.dead) {
         const missing = addToInventory('rawMeat', result.meat);
+        const missingWool = result.wool ? addToInventory('wool', result.wool) : 0;
         syncInventoryTotals();
         save();
         renderPanel();
+        const woolMessage = result.wool
+          ? ' Шерсть выпала: +' + (result.wool - missingWool) + '.' + (missingWool ? ' Не хватило места в инвентаре.' : '')
+          : target.animal.kind === 'sheep' ? ' Шерсть не выпала. Шанс был 60%.' : '';
         toast(result.name + ' добыт: +' + (result.meat - missing) + ' сырого мяса.' +
-          (missing ? ' Не поместилось в инвентарь.' : ' Переложи мясо в быстрый слот и нажми Q, чтобы поесть.'));
+          (missing ? ' Не поместилось в инвентарь.' : ' Переложи мясо в быстрый слот и нажми Q, чтобы поесть.') +
+          woolMessage);
       } else {
         toast(result.name + ': осталось ' + result.hp + ' ед. здоровья.' +
           (critical ? ' КРИТИЧЕСКИЙ УДАР!' : ''));
