@@ -2281,7 +2281,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     lastRecoveryPosition.copy(camera.position);
     const idle = forceIdle || (!moved && toolSwing <= 0 && !mouseHeld &&
       player.mode === 'walk' && !player.swimming);
-    addRecovery(dt * (idle ? 0.1 : 0.05));
+    addRecovery(dt * (idle ? 0.8 : 0.4));
   }
 
   function advanceBackground(seconds) {
