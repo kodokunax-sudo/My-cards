@@ -1710,6 +1710,27 @@ body.in-game #survival-toggle {display:inline-flex}
 .survival-item-tooltip.visible {opacity:1;transform:translateY(0)}
 
 
+/* Brief red edge flash when the player takes damage. */
+#damage-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center,
+    rgba(110, 0, 0, 0) 34%,
+    rgba(150, 8, 18, 0.10) 64%,
+    rgba(205, 20, 30, 0.62) 100%);
+}
+#damage-flash.active {
+  animation: player-damage-flash 0.42s ease-out both;
+}
+@keyframes player-damage-flash {
+  0% { opacity: 0; }
+  13% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 /* Player health hearts. */
 .health-hearts {
   position: fixed;
