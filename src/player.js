@@ -22,6 +22,7 @@ const SWIM_SPRINT_SPEED = 5.1;
 const SWIM_ACCELERATION = 4.2;
 const WATER_DRAG = 1.65;
 const MAX_OXYGEN = 24;
+const HURT_ANIMATION_DURATION = 0.42;
 const EYE_WATER_OFFSET = 0.65;
 
 function createPlayerAvatar(scene) {
@@ -385,6 +386,7 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
   let dragging = false;
   let pointerLocked = false;
   let drownedEvent = false;
+  let hurtAnimationTimer = 0;
 
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const forward = new THREE.Vector3();
@@ -792,6 +794,7 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
   }
 
   function update(dt) {
+    hurtAnimationTimer = Math.max(0, hurtAnimationTimer - dt);
     if (mode === 'cinematic') {
       updateCinematic(dt);
       clearWaterState();
@@ -986,6 +989,12 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     get oxygen() { return oxygen; },
     get maxOxygen() { return MAX_OXYGEN; },
     get oxygenRatio() { return oxygen / MAX_OXYGEN; },
+    get hurtAnimationStrength() {
+      return THREE.MathUtils.clamp(hurtAnimationTimer / HURT_ANIMATION_DURATION, 0, 1);
+    },
+    triggerHurtAnimation() {
+      hurtAnimationTimer = HURT_ANIMATION_DURATION;
+    },
     get activeWater() { return activeWater; },
     get flySpeedMultiplier() {
       const progress = THREE.MathUtils.clamp(flyBoostTime / FLY_BOOST_RAMP_SECONDS, 0, 1);
