@@ -1677,6 +1677,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let moderatorOpen = false;
   let moderatorAuthorized = false;
   let mouseHeld = false;
+  let mobileAttackHeld = false;
   let hitCooldown = 0;
   let messageCooldown = 0;
   const raycaster = new THREE.Raycaster();
@@ -2513,6 +2514,17 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     else toolSwingSpeed = 2.85;
   }
 
+  function mobileActionStart() {
+    if (mobileAttackHeld) return;
+    mobileAttackHeld = true;
+    if (hotbarSlots[selectedSlot]?.id === 'rawMeat') eatSelectedFood();
+    else hitTarget();
+  }
+
+  function mobileActionEnd() {
+    mobileAttackHeld = false;
+  }
+
   function hitTarget() {
     if (panelOpen || moderatorOpen || player.mode === 'fly' || player.swimming) return;
     refreshHeldTool();
@@ -2816,7 +2828,13 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     if (close) showPanel(false);
   });
   craftOutputEl.addEventListener('click', () => takeCraftResult());
-  mobileHit.addEventListener('click', () => hitTarget());
+  mobileHit.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    mobileActionStart();
+  });
+  for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    mobileHit.addEventListener(eventName, mobileActionEnd);
+  }
   sleepButton.addEventListener('click', () => sleepAtBed());
 
   window.addEventListener('keydown', (event) => {
@@ -2900,9 +2918,14 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     );
     refreshHeldTool();
     animateHeldItem(dt);
-    if (mouseHeld && hitCooldown <= 0) {
-      hitTarget();
-      hitCooldown = selectedTool === 'hands' ? 0.72 : 0.46;
+    if ((mouseHeld || mobileAttackHeld) && hitCooldown <= 0) {
+      if (mobileAttackHeld && hotbarSlots[selectedSlot]?.id === 'rawMeat') {
+        eatSelectedFood();
+        hitCooldown = 0.75;
+      } else {
+        hitTarget();
+        hitCooldown = selectedTool === 'hands' ? 0.72 : 0.46;
+      }
     }
     let changed = false;
     let stoneBufferChanged = false;
@@ -3127,6 +3150,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     advanceBackground,
     eatSelectedFood,
     changeRecovery(delta) { return addRecovery(delta); },
+    mobileActionStart,
+    mobileActionEnd,
     save,
     open() { showPanel(true); },
     close() { showPanel(false); },
