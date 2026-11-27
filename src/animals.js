@@ -585,6 +585,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     biteCooldown = source === 'hunger' ? 1.0 : 1.45;
     invulnerable = 0.8;
     health = Math.max(0, health - 1);
+    player.triggerHurtAnimation?.();
     hud.setHealth?.(health, MAX_HEALTH, true);
     if (health <= 0) {
       player.setMode('walk');
