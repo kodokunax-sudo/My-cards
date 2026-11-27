@@ -152,18 +152,14 @@ const player = createPlayer(camera, canvas, physics, world, (mode) => {
 }, scene);
 
 const touch = createTouchControls(player, {
-  fly: () => player.setMode(player.mode === 'fly' ? 'walk' : 'fly'),
-  tour: () => player.setMode(player.mode === 'cinematic' ? 'walk' : 'cinematic'),
-  sound: () => {
-    const on = audio.toggle();
-    touch.setSoundState(on);
-    hud.toast(on ? 'Звук включён' : 'Звук выключен');
+  fly: () => {
+    const next = player.mode === 'fly' ? 'walk' : 'fly';
+    player.setMode(next);
+    hud.toast(next === 'fly' ? 'Режим полёта включён.' : 'Режим полёта выключен.');
   },
-  eat: () => survival?.eatSelectedFood?.(),
+  attackStart: () => survival?.mobileActionStart?.(),
+  attackEnd: () => survival?.mobileActionEnd?.(),
 });
-if (touch) {
-  touch.setSoundState(audio.enabled);
-}
 if (previousSave?.session?.player) {
   player.restoreState(previousSave.session.player);
 }
@@ -244,11 +240,11 @@ if (!isCoarseDevice) {
 // ---------- графика, дальность прорисовки и адаптивная производительность ----------
 const QUALITY = {
   low: {
-    pr: 0.55, bloom: false, cubeInterval: 30, cubeSize: 64,
+    pr: 0.72, bloom: false, cubeInterval: 30, cubeSize: 64,
     shadow: 512, shadows: false, reflections: false, particles: false,
   },
   medium: {
-    pr: 0.72, bloom: false, cubeInterval: 20, cubeSize: 64,
+    pr: 0.82, bloom: false, cubeInterval: 20, cubeSize: 64,
     shadow: 768, shadows: true, reflections: false, particles: false,
   },
   high: {
@@ -594,7 +590,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const pr = Math.min(
     window.devicePixelRatio || 1,
-    isCoarseDevice ? Math.min(QUALITY[quality].pr, 0.48) : QUALITY[quality].pr
+    isCoarseDevice ? Math.min(QUALITY[quality].pr, 0.72) : QUALITY[quality].pr
   );
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h);
