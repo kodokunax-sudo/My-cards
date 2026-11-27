@@ -41,7 +41,11 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let hunger = Number.isFinite(Number(saved?.hunger))
     ? THREE.MathUtils.clamp(Number(saved.hunger), 0, MAX_HUNGER)
     : MAX_HUNGER;
+  let recovery = Number.isFinite(Number(saved?.recovery))
+    ? THREE.MathUtils.clamp(Number(saved.recovery), 0, 100)
+    : 0;
   let starvationDamageTimer = 0;
+  const lastRecoveryPosition = camera.position.clone();
   const inventory = {
     logs: 0, planks: 0, sticks: 0, stone: 0,
     branch: 0, fiber: 0, leaves: 0, sharpShard: 0, rope: 0, handle: 0,
@@ -173,6 +177,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         selectedTool,
         selectedSlot,
         hunger,
+        recovery,
         depletedTrees: world.forests.depletedIds || world.forests.trees.filter((tree) => tree.removed).map((tree) => tree.id),
         depletedRocks: world.rocks.depletedIds || [],
         depletedShrubs: world.groundCover?.depletedIds || [],
@@ -2176,6 +2181,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     if (!isStation) addToInventory(recipe.output, recipe.count);
     selectedCell = null;
     syncInventoryTotals();
+    addRecovery(-1);
     save();
     renderPanel();
     const stationMessages = {
@@ -2214,6 +2220,74 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     status.textContent = 'Слот ' + (selectedSlot + 1) + ' · ' +
       (activeStack ? (itemNames[activeStack.id] || activeStack.id) : 'Пусто') +
       ' · Камни на карте: ' + active + '/2000';
+  }
+
+  const recoveryIndicator = document.getElementById('recovery-indicator');
+  const recoveryFill = document.getElementById('recovery-fill');
+  const recoveryText = document.getElementById('recovery-text');
+
+  function updateRecoveryDisplay() {
+    const value = THREE.MathUtils.clamp(recovery, 0, 100);
+    if (recoveryFill) recoveryFill.style.width = value.toFixed(2) + '%';
+    if (recoveryText) recoveryText.textContent = Math.floor(value) + '%';
+    if (recoveryIndicator) {
+      recoveryIndicator.setAttribute('aria-label',
+        'Прогресс восстановления здоровья: ' + Math.floor(value) + ' из 100');
+    }
+  }
+
+  function addRecovery(amount) {
+    const delta = Number(amount);
+    if (!Number.isFinite(delta) || delta === 0) return recovery;
+    if (delta < 0) {
+      recovery = Math.max(0, recovery + delta);
+      updateRecoveryDisplay();
+      return recovery;
+    }
+
+    let remaining = delta;
+    while (remaining > 0.000001) {
+      if (recovery >= 100 - 0.000001) {
+        if (Number(wildlife?.health) < 5 && wildlife?.healPlayer?.(1)) {
+          recovery = 0;
+          toast('Восстановлено 1 сердце.');
+        } else {
+          recovery = 100;
+          break;
+        }
+      }
+      const gained = Math.min(remaining, 100 - recovery);
+      recovery += gained;
+      remaining -= gained;
+      if (recovery >= 100 - 0.000001) {
+        if (Number(wildlife?.health) < 5 && wildlife?.healPlayer?.(1)) {
+          recovery = 0;
+          toast('Восстановлено 1 сердце.');
+        } else {
+          recovery = 100;
+          break;
+        }
+      }
+    }
+    recovery = THREE.MathUtils.clamp(recovery, 0, 100);
+    updateRecoveryDisplay();
+    return recovery;
+  }
+
+  function updateRecovery(seconds, forceIdle = false) {
+    const dt = Math.max(0, Number(seconds) || 0);
+    if (!dt) return;
+    const moved = camera.position.distanceToSquared(lastRecoveryPosition) > 0.0004;
+    lastRecoveryPosition.copy(camera.position);
+    const idle = forceIdle || (!moved && toolSwing <= 0 && !mouseHeld &&
+      player.mode === 'walk' && !player.swimming);
+    addRecovery(dt * (idle ? 0.1 : 0.05));
+  }
+
+  function advanceBackground(seconds) {
+    const dt = Math.max(0, Number(seconds) || 0);
+    updateHunger(dt);
+    updateRecovery(dt, true);
   }
 
   function updateHunger(seconds) {
@@ -2256,6 +2330,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     if (stack.count <= 0) hotbarSlots[selectedSlot] = null;
     hunger = Math.min(MAX_HUNGER, hunger + MEAT_HUNGER_VALUE);
     starvationDamageTimer = 0;
+    addRecovery(-1);
     syncInventoryTotals();
     startHeldAction('eat');
     hud.setHunger?.(hunger, MAX_HUNGER);
@@ -2372,8 +2447,9 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       toast('Спать можно только ночью. Дождись темноты.');
       return false;
     }
+    addRecovery(50);
     save();
-    toast('Ты поспал. Наступило утро!');
+    toast('Ты поспал. Шкала восстановления +50. Наступило утро!');
     return true;
   }
 
@@ -2448,6 +2524,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       }
       return;
     }
+
+    addRecovery(-1);
 
     if (target.type === 'fiber' || target.type === 'branch' || target.type === 'stick' || target.type === 'leaf') {
       startHeldAction('gather');
@@ -2806,6 +2884,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       player.mode === 'walk' && !player.swimming;
     if (sleepButton.hidden === showSleepButton) sleepButton.hidden = !showSleepButton;
     updateHunger(dt);
+    updateRecovery(dt);
     updateCriticalParticles(dt);
     hitCooldown = Math.max(0, hitCooldown - dt);
     toolSwing = Math.max(0, toolSwing - dt * toolSwingSpeed);
@@ -2914,6 +2993,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   }
 
   hud.setHunger?.(hunger, MAX_HUNGER);
+  updateRecoveryDisplay();
   renderPanel();
   const moderatorCodeInput = moderatorPanel.querySelector('#moderator-code');
   const moderatorLogin = moderatorPanel.querySelector('#moderator-login');
@@ -3044,8 +3124,9 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
 
   return {
     update,
-    advanceBackground: updateHunger,
+    advanceBackground,
     eatSelectedFood,
+    changeRecovery(delta) { return addRecovery(delta); },
     save,
     open() { showPanel(true); },
     close() { showPanel(false); },
