@@ -190,6 +190,12 @@ survival = createSurvival(scene, camera, canvas, world, player, hud, {
   initialSave: previousSave,
   onSave: writeIndexedSave,
   onSaveError: notifySaveFailure,
+  onSleep: () => {
+    const currentPhase = elapsed % DAY_NIGHT_CYCLE_SECONDS;
+    if (currentPhase < DAY_DURATION_SECONDS) return false;
+    elapsed += DAY_NIGHT_CYCLE_SECONDS - currentPhase;
+    return true;
+  },
   getSessionState: () => ({
     elapsed,
     player: player.getSaveState(),
