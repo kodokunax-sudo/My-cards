@@ -100,6 +100,7 @@ export function createTouchControls(player, actions = {}) {
   canvas.addEventListener('lostpointercapture', endLook);
 
   // ---------- экранные кнопки ----------
+  let jumpTapTimes = [];
   layer.querySelectorAll('.tbtn').forEach((button) => {
     const action = button.dataset.act;
     let heldPointer = null;
@@ -117,8 +118,21 @@ export function createTouchControls(player, actions = {}) {
         return;
       }
       if (action === 'jump') {
+        const now = performance.now();
+        jumpTapTimes = jumpTapTimes.filter((time) => now - time <= 1000);
+        jumpTapTimes.push(now);
+        if (jumpTapTimes.length >= 4) {
+          jumpTapTimes.length = 0;
+          actions.fly?.();
+          button.classList.remove('active');
+          return;
+        }
         player.jump();
         button.classList.remove('active');
+        return;
+      }
+      if (action === 'attack') {
+        actions.attackStart?.();
         return;
       }
       if (action === 'run') {
@@ -145,6 +159,7 @@ export function createTouchControls(player, actions = {}) {
         return;
       }
       button.classList.remove('active');
+      if (action === 'attack') actions.attackEnd?.();
       if (action === 'up' || action === 'down') player.setVertical(0);
     };
 
@@ -155,12 +170,10 @@ export function createTouchControls(player, actions = {}) {
   });
 
   const runButton = layer.querySelector('[data-act="run"]');
-  const soundButton = layer.querySelector('[data-act="sound"]');
 
   return {
     isTouch,
     setRunState(on) { runButton?.classList.toggle('active', on); },
-    setSoundState(on) { soundButton?.classList.toggle('active', on); },
     setFlyState(on) { document.body.classList.toggle('fly', on); },
     setSwimState(on) { document.body.classList.toggle('swim', on); },
   };
