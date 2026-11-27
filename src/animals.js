@@ -9,14 +9,15 @@ const SPECIES = {
   deer: { name: 'Олень', radius: 0.52, height: 2.05, walk: 0.9, run: 4.6, flee: 8.0, hp: 20, meat: 4 },
   boar: { name: 'Кабан', radius: 0.58, height: 1.2, walk: 0.75, run: 3.2, flee: 5.0, hp: 25, meat: 3 },
   bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 1.25, run: 4.8, flee: 7.5, hp: 5, meat: 1 },
+  sheep: { name: 'Овца', radius: 0.50, height: 1.28, walk: 0.82, run: 4.1, flee: 8.5, hp: 15, meat: 2 },
   wolf: { name: 'Волк', radius: 0.48, height: 1.65, walk: 1.0, run: 6.1, flee: 0, hp: 25, meat: 2 },
 };
 
 export function createWildlife(scene, world, camera, player, hud, options = {}) {
   const mobile = options.mobile === true;
   const population = mobile
-    ? { hare: 3, deer: 2, boar: 1, bird: 3, wolf: 1 }
-    : { hare: 5, deer: 3, boar: 2, bird: 5, wolf: 2 };
+    ? { hare: 3, deer: 2, boar: 1, bird: 3, sheep: 2, wolf: 1 }
+    : { hare: 5, deer: 3, boar: 2, bird: 5, sheep: 3, wolf: 2 };
 
   const sphereGeometry = new THREE.SphereGeometry(1, mobile ? 8 : 10, mobile ? 6 : 8);
   const coneGeometry = new THREE.ConeGeometry(1, 1, 7);
@@ -36,6 +37,11 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     wolf: new THREE.MeshStandardMaterial({ color: 0x777b79, roughness: 0.98 }),
     wolfDark: new THREE.MeshStandardMaterial({ color: 0x414747, roughness: 0.98 }),
     wolfLight: new THREE.MeshStandardMaterial({ color: 0xc5c0ad, roughness: 1 }),
+    sheepWool: new THREE.MeshStandardMaterial({ color: 0xe9e5d9, roughness: 1, flatShading: true }),
+    sheepWoolLight: new THREE.MeshStandardMaterial({ color: 0xf6f2e8, roughness: 1, flatShading: true }),
+    sheepFace: new THREE.MeshStandardMaterial({ color: 0xb99b83, roughness: 0.98 }),
+    sheepEar: new THREE.MeshStandardMaterial({ color: 0x9b7167, roughness: 0.98 }),
+    sheepLeg: new THREE.MeshStandardMaterial({ color: 0x55473f, roughness: 1 }),
     muzzle: new THREE.MeshStandardMaterial({ color: 0x332b27, roughness: 0.9 }),
     hoof: new THREE.MeshStandardMaterial({ color: 0x292521, roughness: 1 }),
     antler: new THREE.MeshStandardMaterial({ color: 0xd7c5a0, roughness: 0.9 }),
@@ -220,6 +226,47 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       for (let i = -1; i <= 1; i++) {
         part(tail, materials.birdWing, [i * 0.075, 0, 0], [0.065, 0.07, 0.20]).rotation.x = -0.35;
       }
+    } else if (kind === 'sheep') {
+      body = part(root, materials.sheepWool, [0, 0.76, -0.035], [0.43, 0.39, 0.64]);
+      // Rounded fleece tufts give the sheep a soft, woolly silhouette.
+      const fleece = [
+        [-0.29, 0.88, 0.28, 0.22], [0.29, 0.88, 0.28, 0.22],
+        [-0.35, 0.78, -0.12, 0.22], [0.35, 0.78, -0.12, 0.22],
+        [-0.25, 1.02, -0.34, 0.22], [0.25, 1.02, -0.34, 0.22],
+        [0, 1.10, -0.04, 0.23], [0, 0.96, 0.40, 0.19],
+        [-0.18, 0.64, -0.42, 0.20], [0.18, 0.64, -0.42, 0.20],
+        [0, 0.73, -0.58, 0.18],
+      ];
+      for (let i = 0; i < fleece.length; i++) {
+        const [x, y, z, size] = fleece[i];
+        part(root, i % 3 === 0 ? materials.sheepWoolLight : materials.sheepWool,
+          [x, y, z], [size, size * 0.92, size]);
+      }
+      neck = part(root, materials.sheepWool, [0, 0.91, 0.39], [0.24, 0.28, 0.30]);
+      head = new THREE.Group();
+      head.position.set(0, 1.05, 0.56);
+      root.add(head);
+      part(head, materials.sheepFace, [0, 0.035, 0.035], [0.19, 0.20, 0.23]);
+      part(head, materials.sheepFace, [0, -0.075, 0.205], [0.13, 0.105, 0.17]);
+      part(head, materials.muzzle, [0, -0.035, 0.33], [0.042, 0.035, 0.025]);
+      addEye(head, -1, 0.085, 0.145, 0.025);
+      addEye(head, 1, 0.085, 0.145, 0.025);
+      for (const side of [-1, 1]) {
+        const ear = new THREE.Group();
+        ear.position.set(side * 0.17, 0.13, 0.005);
+        head.add(ear);
+        part(ear, materials.sheepFace, [side * 0.07, 0, 0], [0.15, 0.065, 0.10]).rotation.z = side * 0.12;
+        part(ear, materials.sheepEar, [side * 0.075, 0.004, 0.052], [0.105, 0.025, 0.022]).rotation.z = side * 0.12;
+        ears.push({ pivot: ear, side });
+      }
+      for (const side of [-1, 1]) {
+        legs.push(addLeg(root, materials.sheepLeg, side * 0.25, 0.53, 0.38, 0.43, 0.075));
+        legs.push(addLeg(root, materials.sheepLeg, side * 0.25, 0.53, -0.43, 0.43, 0.075));
+      }
+      tail = new THREE.Group();
+      tail.position.set(0, 0.80, -0.64);
+      root.add(tail);
+      part(tail, materials.sheepWoolLight, [0, -0.035, -0.075], [0.10, 0.13, 0.12]);
     } else if (kind === 'wolf') {
       body = part(root, materials.wolf, [0, 0.78, -0.02], [0.40, 0.39, 0.72]);
       part(root, materials.wolfLight, [0, 0.62, 0.31], [0.30, 0.25, 0.40]);
@@ -414,7 +461,13 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     if (animal.hp > 0) {
       return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
     }
-    const result = { dead: true, hp: 0, name: animal.name, meat: getMeatYield(animal) };
+    const result = {
+      dead: true,
+      hp: 0,
+      name: animal.name,
+      meat: getMeatYield(animal),
+      wool: animal.kind === 'sheep' && Math.random() < 0.60 ? 1 : 0,
+    };
     removeAnimal(animal);
     return result;
   }
@@ -453,7 +506,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     let best = null;
     let bestDistance = maxDistance;
     for (const animal of animals) {
-      if (animal.dead || (animal.kind !== 'hare' && animal.kind !== 'bird')) continue;
+      if (animal.dead || (animal.kind !== 'hare' && animal.kind !== 'bird' && animal.kind !== 'sheep')) continue;
       const distance = Math.hypot(animal.x - wolf.x, animal.z - wolf.z);
       if (distance < bestDistance) {
         best = animal;
