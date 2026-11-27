@@ -387,6 +387,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
   let pointerLocked = false;
   let drownedEvent = false;
   let hurtAnimationTimer = 0;
+  let jumpedThisAir = false;
+  let criticalHitWindow = 0;
 
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const forward = new THREE.Vector3();
@@ -471,6 +473,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     if (next === 'fly' || next === 'cinematic') {
       velocity.set(0, 0, 0);
       grounded = false;
+      jumpedThisAir = false;
+      criticalHitWindow = 0;
       clearWaterState();
     } else if (previous === 'fly' || previous === 'cinematic') {
       feetY = camera.position.y - EYE_HEIGHT;
@@ -542,6 +546,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     if (drowned) drownedEvent = true;
     clearWaterState();
     grounded = true;
+    jumpedThisAir = false;
+    criticalHitWindow = 0;
     oxygen = MAX_OXYGEN;
     feetY = spawnFloor;
     velocity.set(0, 0, 0);
@@ -653,6 +659,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     grounded = false;
     activeWater = region;
     jumpQueued = 0;
+    jumpedThisAir = false;
+    criticalHitWindow = 0;
     velocity.x *= 0.5;
     velocity.z *= 0.5;
     // Keep the entry velocity. A player jumping or falling into water
@@ -913,13 +921,22 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
       if (grounded) {
         velocity.y = JUMP_SPEED;
         grounded = false;
+        jumpedThisAir = true;
+        criticalHitWindow = 0;
         jumpQueued = 0;
       }
     }
 
     if (!grounded) {
       const previousFeet = feetY;
+      const previousVerticalVelocity = velocity.y;
       velocity.y -= GRAVITY * dt;
+      if (jumpedThisAir && previousVerticalVelocity > 0 && velocity.y <= 0) {
+        // A brief critical window opens just after the jump reaches its apex.
+        criticalHitWindow = 0.34;
+      } else if (criticalHitWindow > 0) {
+        criticalHitWindow = Math.max(0, criticalHitWindow - dt);
+      }
       let nextFeet = feetY + velocity.y * dt;
 
       if (velocity.y > 0 &&
@@ -946,6 +963,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
           nextFeet = landingFloor;
           velocity.y = 0;
           grounded = true;
+          jumpedThisAir = false;
+          criticalHitWindow = 0;
         }
       }
 
@@ -983,6 +1002,10 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     get mode() { return mode; },
     get run() { return runToggle; },
     get grounded() { return grounded; },
+    get criticalHitReady() {
+      return jumpedThisAir && criticalHitWindow > 0 && !grounded &&
+        !swimming && mode === 'walk' && velocity.y < -0.5;
+    },
     get feetY() { return feetY; },
     get swimming() { return swimming; },
     get underwater() { return underwater; },
