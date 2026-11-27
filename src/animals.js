@@ -394,7 +394,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       return { dead: false, hp: animal.hp, name: animal.name, meat: 0, invulnerable: true };
     }
 
-    animal.hp = Math.max(0, animal.hp - Math.max(1, Math.floor(Number(damage) || 1)));
+    const hitDamage = Number.isFinite(Number(damage))
+      ? Math.max(0.1, Math.round(Number(damage) * 10) / 10)
+      : 1;
+    animal.hp = Math.max(0, Math.round((animal.hp - hitDamage) * 10) / 10);
     animal.state = 'hurt';
     animal.hurtTimer = ANIMAL_HIT_INVULNERABILITY;
     animal.hitStunTimer = ANIMAL_HIT_INVULNERABILITY;
