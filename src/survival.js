@@ -644,6 +644,73 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   scene.add(ironOreMesh);
 
   // First-person tool models: crafted tools appear in the lower-right camera view.
+  const criticalParticleGeometry = new THREE.OctahedronGeometry(0.052, 0);
+  const criticalParticleEffects = [];
+
+  function spawnCriticalParticles(position) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    const count = options.mobile ? 7 : 12;
+    const particles = [];
+    const colors = [0xffd75e, 0xffa53d, 0xffffff];
+    for (let i = 0; i < count; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(criticalParticleGeometry, material);
+      mesh.position.set(
+        (Math.random() - 0.5) * 0.20,
+        (Math.random() - 0.5) * 0.16,
+        (Math.random() - 0.5) * 0.20
+      );
+      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.4 + Math.random() * 2.2;
+      particles.push({
+        mesh,
+        material,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * speed,
+          1.5 + Math.random() * 2.5,
+          Math.sin(angle) * speed
+        ),
+        spin: new THREE.Vector3(
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12
+        ),
+      });
+      group.add(mesh);
+    }
+    scene.add(group);
+    criticalParticleEffects.push({ group, particles, life: 0.48, maxLife: 0.48 });
+  }
+
+  function updateCriticalParticles(dt) {
+    for (let i = criticalParticleEffects.length - 1; i >= 0; i--) {
+      const effect = criticalParticleEffects[i];
+      effect.life = Math.max(0, effect.life - dt);
+      const fade = effect.life / effect.maxLife;
+      for (const particle of effect.particles) {
+        particle.velocity.y -= 5.2 * dt;
+        particle.mesh.position.addScaledVector(particle.velocity, dt);
+        particle.mesh.rotation.x += particle.spin.x * dt;
+        particle.mesh.rotation.y += particle.spin.y * dt;
+        particle.mesh.rotation.z += particle.spin.z * dt;
+        particle.material.opacity = fade;
+        particle.mesh.scale.setScalar(0.45 + fade * 0.55);
+      }
+      if (effect.life <= 0) {
+        scene.remove(effect.group);
+        for (const particle of effect.particles) particle.material.dispose();
+        criticalParticleEffects.splice(i, 1);
+      }
+    }
+  }
+
   const viewModel = new THREE.Group();
   viewModel.name = 'survival-held-tool';
   viewModel.position.set(0.40, -0.34, -0.66);
@@ -2303,21 +2370,27 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       return;
     }
 
-    if (selectedTool === 'hands') startHeldAction('punch');
+    const selectedStack = hotbarSlots[selectedSlot];
+    const usingStick = selectedStack?.id === 'sticks' || selectedStack?.id === 'branch';
+    if (selectedTool === 'hands' && !usingStick) startHeldAction('punch');
     else startHeldAction('tool');
 
     if (target.type === 'animal') {
-      const damage = selectedTool === 'ironAxe' ? 4 :
-        selectedTool === 'stoneAxe' ? 3 :
-        selectedTool === 'woodAxe' ? 2 :
-        selectedTool.endsWith('Pickaxe') ? 2 : 1;
+      const baseDamage = usingStick ? 1.5 :
+        selectedTool.endsWith('Axe') ? 4 :
+        selectedTool.endsWith('Pickaxe') ? 3 : 1;
+      const critical = !!player.criticalHitReady;
+      const damage = critical ? baseDamage * 2 : baseDamage;
       const meatYield = wildlife?.getMeatYield?.(target.animal) || 0;
       if (target.animal.hp <= damage && meatYield > 0 && !canStoreItem('rawMeat', meatYield)) {
         toast('Инвентарь заполнен. Освободи место для мяса.');
         return;
       }
+      const criticalPosition = target.animal.root.position.clone();
+      criticalPosition.y += 0.62;
       const result = wildlife?.damageAnimal?.(target.animal, damage);
       if (!result || result.invulnerable) return;
+      if (critical) spawnCriticalParticles(criticalPosition);
       if (result.dead) {
         const missing = addToInventory('rawMeat', result.meat);
         syncInventoryTotals();
@@ -2326,7 +2399,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         toast(result.name + ' добыт: +' + (result.meat - missing) + ' сырого мяса.' +
           (missing ? ' Не поместилось в инвентарь.' : ' Переложи мясо в быстрый слот и нажми Q, чтобы поесть.'));
       } else {
-        toast(result.name + ': осталось ' + result.hp + ' ед. здоровья.');
+        toast(result.name + ': осталось ' + result.hp + ' ед. здоровья.' +
+          (critical ? ' КРИТИЧЕСКИЙ УДАР!' : ''));
       }
       return;
     }
@@ -2619,6 +2693,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   function update(dt) {
     messageCooldown = Math.max(0, messageCooldown - dt);
     updateHunger(dt);
+    updateCriticalParticles(dt);
     hitCooldown = Math.max(0, hitCooldown - dt);
     toolSwing = Math.max(0, toolSwing - dt * toolSwingSpeed);
     if (toolSwing <= 0) toolAction = 'idle';
