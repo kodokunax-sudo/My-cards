@@ -923,6 +923,11 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   }
 
   for (const id of RESOURCE_IDS) heldResources[id] = makeHeldResource(id);
+  const heldEatingMeat = heldResources.rawMeat.clone(true);
+  heldEatingMeat.name = 'held-eating-meat';
+  heldEatingMeat.visible = false;
+  heldMotion.add(heldEatingMeat);
+
   const handSkinMaterial = new THREE.MeshStandardMaterial({
     color: 0xc99575, roughness: 0.88, metalness: 0,
   });
@@ -997,26 +1002,28 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     const activeStack = hotbarSlots[selectedSlot];
     selectedTool = activeStack && TOOL_IDS.includes(activeStack.id) ? activeStack.id : 'hands';
     const gathering = toolAction === 'gather' && toolSwing > 0;
-    const flashlightActive = flashlightOn && !gathering;
+    const eating = toolAction === 'eat' && toolSwing > 0;
+    const flashlightActive = flashlightOn && !gathering && !eating;
     for (const [id, group] of Object.entries(heldTools)) {
-      group.visible = selectedTool === id && !gathering && !flashlightActive;
+      group.visible = selectedTool === id && !gathering && !flashlightActive && !eating;
     }
     for (const [id, group] of Object.entries(heldResources)) {
-      group.visible = !gathering && !flashlightActive && !!activeStack && activeStack.id === id && activeStack.count > 0;
+      group.visible = !eating && !gathering && !flashlightActive && !!activeStack && activeStack.id === id && activeStack.count > 0;
     }
     // Airborne and swimming poses use the avatar's animated right arm.
     // On the ground, the dedicated camera hand keeps item/tool placement precise.
     const articulatedRightArm = !!player.swimming || player.mode === 'fly' || !player.grounded;
     const selectedResource = activeStack && heldResources[activeStack.id] ? heldResources[activeStack.id] : null;
-    heldHands.visible = (!activeStack || !!selectedResource || gathering) && !flashlightActive && !articulatedRightArm;
-    heldToolGrip.visible = (flashlightActive || (!gathering && selectedTool !== 'hands')) && !articulatedRightArm;
+    heldEatingMeat.visible = eating;
+    heldHands.visible = (eating || !activeStack || !!selectedResource || gathering) && !flashlightActive && !articulatedRightArm;
+    heldToolGrip.visible = (flashlightActive || (!gathering && !eating && selectedTool !== 'hands')) && !articulatedRightArm;
     flashlightGroup.visible = flashlightActive;
     flashlightLight.visible = flashlightActive;
     flashlightLensMaterial.emissive.setHex(flashlightActive ? 0xffdf9c : 0x000000);
     flashlightLensMaterial.emissiveIntensity = flashlightActive ? 2.8 : 0;
-    activeHeldId = flashlightActive ? 'flashlight' : gathering ? 'hands' : selectedTool !== 'hands' ? selectedTool :
+    activeHeldId = flashlightActive ? 'flashlight' : eating ? 'rawMeat' : gathering ? 'hands' : selectedTool !== 'hands' ? selectedTool :
       selectedResource ? activeStack.id : 'hands';
-    activeHeldModel = flashlightActive ? flashlightGroup : gathering ? heldHands : selectedTool !== 'hands' ? heldTools[selectedTool] :
+    activeHeldModel = flashlightActive ? flashlightGroup : eating ? heldEatingMeat : gathering ? heldHands : selectedTool !== 'hands' ? heldTools[selectedTool] :
       selectedResource || heldHands;
     viewModel.visible = player.mode !== 'cinematic' && !player.swimming;
   }
@@ -1100,9 +1107,20 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     heldMotion.position.set(0, Math.sin(heldIdleTime * 2.1) * 0.008, 0);
     heldMotion.rotation.set(0, Math.sin(heldIdleTime * 0.85) * 0.012, 0);
 
+    if (toolAction === 'eat' && isSwinging) {
+      const lift = sampleMotion([[0, 0], [0.20, 0.52], [0.48, 1], [0.72, 0.88], [1, 0]], progress);
+      model.position.set(-0.018, -0.015 + lift * 0.48, -0.06 + lift * 0.22);
+      model.rotation.set(-0.38 * lift, 0.10 * lift, -0.18 * lift);
+      heldHands.position.set(0, lift * 0.26, lift * 0.08);
+      heldHands.rotation.set(-0.48 * lift, 0.02 * lift, -0.12 * lift);
+      return;
+    }
+
     if (!isSwinging) {
       model.position.set(0, 0, 0);
       model.rotation.set(0, 0, 0);
+      heldHands.position.set(0, 0, 0);
+      heldHands.rotation.set(0, 0, 0);
       if (model.userData.swingType === 'axe' || model.userData.swingType === 'pickaxe') {
         heldToolGrip.position.set(0, 0, 0);
         heldToolGrip.rotation.set(0, 0, 0);
@@ -2091,6 +2109,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     hunger = Math.min(MAX_HUNGER, hunger + MEAT_HUNGER_VALUE);
     starvationDamageTimer = 0;
     syncInventoryTotals();
+    startHeldAction('eat');
     hud.setHunger?.(hunger, MAX_HUNGER);
     save();
     renderPanel();
@@ -2243,7 +2262,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   function startHeldAction(action) {
     toolAction = action;
     toolSwing = 1;
-    if (action === 'gather') toolSwingSpeed = 2.3;
+    if (action === 'eat') toolSwingSpeed = 1.65;
+    else if (action === 'gather') toolSwingSpeed = 2.3;
     else if (action === 'punch') toolSwingSpeed = 3.0;
     else if (selectedTool.endsWith('Pickaxe')) toolSwingSpeed = 2.55;
     else toolSwingSpeed = 2.85;
@@ -2602,8 +2622,15 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     hitCooldown = Math.max(0, hitCooldown - dt);
     toolSwing = Math.max(0, toolSwing - dt * toolSwingSpeed);
     if (toolSwing <= 0) toolAction = 'idle';
-    viewModel.rotation.set(-0.12, 0, -0.28);
-    viewModel.position.set(0.40, -0.34, -0.66);
+    const hurtAmount = Math.pow(
+      THREE.MathUtils.clamp(Number(player.hurtAnimationStrength) || 0, 0, 1), 1.25
+    );
+    viewModel.rotation.set(-0.12 - hurtAmount * 0.40, 0, -0.28 + hurtAmount * 0.16);
+    viewModel.position.set(
+      0.40 + hurtAmount * 0.045,
+      -0.34 - hurtAmount * 0.105,
+      -0.66 + hurtAmount * 0.12
+    );
     refreshHeldTool();
     animateHeldItem(dt);
     if (mouseHeld && hitCooldown <= 0) {
