@@ -1007,13 +1007,13 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     // Airborne and swimming poses use the avatar's animated right arm.
     // On the ground, the dedicated camera hand keeps item/tool placement precise.
     const articulatedRightArm = !!player.swimming || player.mode === 'fly' || !player.grounded;
-    heldHands.visible = (!activeStack || gathering) && !flashlightActive && !articulatedRightArm;
+    const selectedResource = activeStack && heldResources[activeStack.id] ? heldResources[activeStack.id] : null;
+    heldHands.visible = (!activeStack || !!selectedResource || gathering) && !flashlightActive && !articulatedRightArm;
     heldToolGrip.visible = (flashlightActive || (!gathering && selectedTool !== 'hands')) && !articulatedRightArm;
     flashlightGroup.visible = flashlightActive;
     flashlightLight.visible = flashlightActive;
     flashlightLensMaterial.emissive.setHex(flashlightActive ? 0xffdf9c : 0x000000);
     flashlightLensMaterial.emissiveIntensity = flashlightActive ? 2.8 : 0;
-    const selectedResource = activeStack && heldResources[activeStack.id] ? heldResources[activeStack.id] : null;
     activeHeldId = flashlightActive ? 'flashlight' : gathering ? 'hands' : selectedTool !== 'hands' ? selectedTool :
       selectedResource ? activeStack.id : 'hands';
     activeHeldModel = flashlightActive ? flashlightGroup : gathering ? heldHands : selectedTool !== 'hands' ? heldTools[selectedTool] :
