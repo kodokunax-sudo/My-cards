@@ -3,6 +3,7 @@ import * as THREE from 'three';
 const TAU = Math.PI * 2;
 const MAX_HEALTH = 5;
 const ANIMAL_HIT_INVULNERABILITY = 0.5;
+const ANIMAL_HIT_STUN = 0.62;
 
 const SPECIES = {
   hare: { name: 'Заяц', radius: 0.34, height: 1.25, walk: 1.15, run: 5.8, flee: 8.5, hp: 5, meat: 1 },
@@ -56,6 +57,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   };
 
   const animals = [];
+  const deathParticleSystems = [];
   let nextId = 1;
   let populationTimer = 0;
   let health = MAX_HEALTH;
@@ -376,6 +378,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       hitStunTimer: 0,
       hitOriginalMaterials: [],
       knockbackVelocityX: 0,
+      knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
     });
     const animal = animals[animals.length - 1];
@@ -396,11 +399,119 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   }
 
   function removeAnimal(animal) {
-    if (!animal || animal.dead) return;
+    if (!animal) return;
     animal.dead = true;
     scene.remove(animal.root);
     const index = animals.indexOf(animal);
     if (index >= 0) animals.splice(index, 1);
+  }
+
+  function createDeathParticles(animal) {
+    const count = mobile ? 10 : 16;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const velocities = [];
+    const palette = [0xe8d8b8, 0xc6b18e, 0xf4ead8, 0xaebd9b];
+
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * TAU;
+      const speed = 0.7 + Math.random() * 1.9;
+      positions[i * 3] = (Math.random() - 0.5) * 0.22;
+      positions[i * 3 + 1] = Math.random() * 0.20;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 0.22;
+      const color = new THREE.Color(palette[i % palette.length]);
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+      velocities.push({
+        x: Math.cos(angle) * speed,
+        y: 1.0 + Math.random() * 2.0,
+        z: Math.sin(angle) * speed,
+      });
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const material = new THREE.PointsMaterial({
+      size: mobile ? 0.13 : 0.17,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    const points = new THREE.Points(geometry, material);
+    points.position.set(animal.x, animal.deathBaseY + 0.08, animal.z);
+    points.frustumCulled = false;
+    scene.add(points);
+    deathParticleSystems.push({ points, velocities, age: 0, lifetime: 0.82 });
+  }
+
+  function startDeathAnimation(animal) {
+    if (!animal || animal.dead) return;
+    setAnimalHitFlash(animal, false);
+    animal.dead = true;
+    animal.deathTimer = 0;
+    animal.deathFallDuration = 0.58;
+    animal.deathLifetime = 1.95;
+    animal.deathRoll = Math.random() < 0.5 ? -1 : 1;
+    const groundY = world.heightAt(animal.x, animal.z);
+    animal.deathBaseY = Number.isFinite(groundY) ? groundY : animal.y;
+    animal.deathRestHeight = Math.max(0.18, Math.min(0.48, SPECIES[animal.kind].height * 0.27));
+    animal.deathParticlesSpawned = false;
+    animal.deathSlideX = animal.knockbackVelocityX * 0.10;
+    animal.deathSlideZ = animal.knockbackVelocityZ * 0.10;
+  }
+
+  function updateDeathAnimation(animal, dt) {
+    animal.deathTimer += dt;
+    const progress = THREE.MathUtils.clamp(animal.deathTimer / animal.deathFallDuration, 0, 1);
+    const eased = progress * progress * (3 - 2 * progress);
+    const angle = eased * Math.PI * 0.5;
+
+    animal.root.rotation.z = animal.deathRoll * angle;
+    animal.root.rotation.x = Math.sin(progress * Math.PI) * 0.07;
+    animal.root.position.set(
+      animal.x,
+      animal.deathBaseY + animal.deathRestHeight * eased,
+      animal.z
+    );
+
+    for (let i = 0; i < animal.legs.length; i++) {
+      animal.legs[i].rotation.x = (i % 2 === 0 ? 1 : -1) * Math.sin(progress * Math.PI) * 0.7;
+    }
+
+    if (progress >= 1 && !animal.deathParticlesSpawned) {
+      animal.deathParticlesSpawned = true;
+      createDeathParticles(animal);
+    }
+    if (animal.deathTimer >= animal.deathLifetime) removeAnimal(animal);
+  }
+
+  function updateDeathParticleSystems(dt) {
+    for (let i = deathParticleSystems.length - 1; i >= 0; i--) {
+      const effect = deathParticleSystems[i];
+      effect.age += dt;
+      const positions = effect.points.geometry.attributes.position;
+      for (let p = 0; p < effect.velocities.length; p++) {
+        const velocity = effect.velocities[p];
+        velocity.y -= 4.8 * dt;
+        velocity.x *= Math.exp(-1.5 * dt);
+        velocity.z *= Math.exp(-1.5 * dt);
+        positions.array[p * 3] += velocity.x * dt;
+        positions.array[p * 3 + 1] += velocity.y * dt;
+        positions.array[p * 3 + 2] += velocity.z * dt;
+      }
+      positions.needsUpdate = true;
+      effect.points.material.opacity = Math.max(0, 0.95 * (1 - effect.age / effect.lifetime));
+      if (effect.age >= effect.lifetime) {
+        scene.remove(effect.points);
+        effect.points.geometry.dispose();
+        effect.points.material.dispose();
+        deathParticleSystems.splice(i, 1);
+      }
+    }
   }
 
   function getAnimalFromObject(object) {
@@ -446,8 +557,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       : 1;
     animal.hp = Math.max(0, Math.round((animal.hp - hitDamage) * 10) / 10);
     animal.state = 'hurt';
-    animal.hurtTimer = ANIMAL_HIT_INVULNERABILITY;
-    animal.hitStunTimer = ANIMAL_HIT_INVULNERABILITY;
+    animal.hurtTimer = ANIMAL_HIT_STUN;
+    animal.hitStunTimer = ANIMAL_HIT_STUN;
     animal.hitInvulnerableTimer = ANIMAL_HIT_INVULNERABILITY;
     animal.hitFlashTimer = ANIMAL_HIT_INVULNERABILITY;
     setAnimalHitFlash(animal, true);
@@ -455,8 +566,9 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const awayX = animal.x - camera.position.x;
     const awayZ = animal.z - camera.position.z;
     const awayLength = Math.hypot(awayX, awayZ) || 1;
-    animal.knockbackVelocityX = (awayX / awayLength) * 7.2;
-    animal.knockbackVelocityZ = (awayZ / awayLength) * 7.2;
+    animal.knockbackVelocityX = (awayX / awayLength) * 9.0;
+    animal.knockbackVelocityY = 2.8;
+    animal.knockbackVelocityZ = (awayZ / awayLength) * 9.0;
 
     if (animal.hp > 0) {
       return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
@@ -468,7 +580,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       meat: getMeatYield(animal),
       wool: animal.kind === 'sheep' && Math.random() < 0.60 ? 1 : 0,
     };
-    removeAnimal(animal);
+    startDeathAnimation(animal);
     return result;
   }
 
@@ -706,7 +818,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       const distance = Math.hypot(prey.x - wolf.x, prey.z - wolf.z);
       if (distance < 1.35) {
         const preyName = prey.name.toLowerCase();
-        removeAnimal(prey);
+        startDeathAnimation(prey);
         wolf.energy = Math.min(100, wolf.energy + 66);
         wolf.vitality = Math.min(100, wolf.vitality + 16);
         wolf.eatTimer = 1.8;
@@ -738,9 +850,13 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     invulnerable = Math.max(0, invulnerable - dt);
     const playerX = camera.position.x;
     const playerZ = camera.position.z;
+    updateDeathParticleSystems(dt);
 
     for (const animal of [...animals]) {
-      if (animal.dead) continue;
+      if (animal.dead) {
+        if (Number.isFinite(animal.deathTimer)) updateDeathAnimation(animal, dt);
+        continue;
+      }
 
       animal.hitInvulnerableTimer = Math.max(0, animal.hitInvulnerableTimer - dt);
       animal.hitFlashTimer = Math.max(0, animal.hitFlashTimer - dt);
@@ -753,24 +869,27 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       if (animal.hitStunTimer > 0) {
         const nextX = animal.x + animal.knockbackVelocityX * dt;
         const nextZ = animal.z + animal.knockbackVelocityZ * dt;
-        const nextY = world.heightAt(nextX, nextZ);
-        const blocked = Number.isFinite(nextY)
+        const groundY = world.heightAt(nextX, nextZ);
+        const blocked = Number.isFinite(groundY)
           ? world.isForestBlocked?.(
-            nextX, nextZ, nextY, SPECIES[animal.kind].height, SPECIES[animal.kind].radius * 0.65
+            nextX, nextZ, groundY, SPECIES[animal.kind].height, SPECIES[animal.kind].radius * 0.65
           )
           : null;
-        if (Number.isFinite(nextY) && !world.getWaterRegionAt?.(nextX, nextZ) && !blocked?.blocked) {
+        if (Number.isFinite(groundY) && !world.getWaterRegionAt?.(nextX, nextZ) && !blocked?.blocked) {
           animal.x = nextX;
-          animal.y = nextY;
           animal.z = nextZ;
-          animal.root.position.x = nextX;
-          animal.root.position.z = nextZ;
+          animal.knockbackVelocityY -= 9.8 * dt;
+          const airborneY = animal.y + animal.knockbackVelocityY * dt;
+          animal.y = Math.max(groundY, airborneY);
+          if (airborneY <= groundY && animal.knockbackVelocityY < 0) animal.knockbackVelocityY = 0;
+          animal.root.position.set(nextX, animal.y, nextZ);
           animal.root.rotation.y = Math.atan2(animal.knockbackVelocityX, animal.knockbackVelocityZ);
         } else {
           animal.knockbackVelocityX = 0;
+          animal.knockbackVelocityY = 0;
           animal.knockbackVelocityZ = 0;
         }
-        const drag = Math.exp(-8.5 * dt);
+        const drag = Math.exp(-5.4 * dt);
         animal.knockbackVelocityX *= drag;
         animal.knockbackVelocityZ *= drag;
         const knockbackSpeed = Math.hypot(animal.knockbackVelocityX, animal.knockbackVelocityZ);
@@ -828,7 +947,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   return {
     update,
     advanceBackground,
-    getInteractiveMeshes() { return animals.map((animal) => animal.root); },
+    getInteractiveMeshes() { return animals.filter((animal) => !animal.dead).map((animal) => animal.root); },
     getAnimalFromObject,
     getMeatYield,
     damageAnimal,
