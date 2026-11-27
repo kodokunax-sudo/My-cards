@@ -2317,7 +2317,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         return;
       }
       const result = wildlife?.damageAnimal?.(target.animal, damage);
-      if (!result) return;
+      if (!result || result.invulnerable) return;
       if (result.dead) {
         const missing = addToInventory('rawMeat', result.meat);
         syncInventoryTotals();
