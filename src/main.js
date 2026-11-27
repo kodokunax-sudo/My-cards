@@ -590,7 +590,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const pr = Math.min(
     window.devicePixelRatio || 1,
-    isCoarseDevice ? Math.min(QUALITY[quality].pr, 0.72) : QUALITY[quality].pr
+    isCoarseDevice ? Math.min(QUALITY[quality].pr, 0.9) : QUALITY[quality].pr
   );
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h);
