@@ -2,13 +2,14 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 const MAX_HEALTH = 5;
+const ANIMAL_HIT_INVULNERABILITY = 0.5;
 
 const SPECIES = {
-  hare: { name: 'Заяц', radius: 0.34, height: 1.25, walk: 1.15, run: 5.8, flee: 8.5, hp: 1, meat: 1 },
-  deer: { name: 'Олень', radius: 0.52, height: 2.05, walk: 0.9, run: 4.6, flee: 8.0, hp: 4, meat: 4 },
-  boar: { name: 'Кабан', radius: 0.58, height: 1.2, walk: 0.75, run: 3.2, flee: 5.0, hp: 5, meat: 3 },
-  bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 1.25, run: 4.8, flee: 7.5, hp: 1, meat: 1 },
-  wolf: { name: 'Волк', radius: 0.48, height: 1.65, walk: 1.0, run: 6.1, flee: 0, hp: 5, meat: 2 },
+  hare: { name: 'Заяц', radius: 0.34, height: 1.25, walk: 1.15, run: 5.8, flee: 8.5, hp: 5, meat: 1 },
+  deer: { name: 'Олень', radius: 0.52, height: 2.05, walk: 0.9, run: 4.6, flee: 8.0, hp: 20, meat: 4 },
+  boar: { name: 'Кабан', radius: 0.58, height: 1.2, walk: 0.75, run: 3.2, flee: 5.0, hp: 25, meat: 3 },
+  bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 1.25, run: 4.8, flee: 7.5, hp: 5, meat: 1 },
+  wolf: { name: 'Волк', radius: 0.48, height: 1.65, walk: 1.0, run: 6.1, flee: 0, hp: 25, meat: 2 },
 };
 
 export function createWildlife(scene, world, camera, player, hud, options = {}) {
@@ -42,6 +43,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     eyeGlint: new THREE.MeshBasicMaterial({ color: 0xf2e4c9 }),
     beak: new THREE.MeshStandardMaterial({ color: 0xd3a34e, roughness: 0.88 }),
     tusk: new THREE.MeshStandardMaterial({ color: 0xe6ddc7, roughness: 0.72 }),
+    hitFlash: new THREE.MeshStandardMaterial({
+      color: 0xff4a4a, emissive: 0x510000, emissiveIntensity: 0.55,
+      roughness: 0.9, flatShading: true,
+    }),
   };
 
   const animals = [];
@@ -319,6 +324,12 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       hp: SPECIES[kind].hp,
       dead: false,
       attackTimer: 0,
+      hitInvulnerableTimer: 0,
+      hitFlashTimer: 0,
+      hitStunTimer: 0,
+      hitOriginalMaterials: [],
+      knockbackVelocityX: 0,
+      knockbackVelocityZ: 0,
     });
     const animal = animals[animals.length - 1];
     animal.root.traverse((object) => {
@@ -358,12 +369,48 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     return animal && SPECIES[animal.kind] ? SPECIES[animal.kind].meat : 0;
   }
 
+  function setAnimalHitFlash(animal, enabled) {
+    if (enabled) {
+      animal.hitOriginalMaterials = [];
+      animal.root.traverse((object) => {
+        if (!object.isMesh) return;
+        const original = object.material;
+        animal.hitOriginalMaterials.push({ object, material: original });
+        object.material = Array.isArray(original)
+          ? original.map(() => materials.hitFlash)
+          : materials.hitFlash;
+      });
+      return;
+    }
+    for (const entry of animal.hitOriginalMaterials || []) {
+      if (entry.object) entry.object.material = entry.material;
+    }
+    animal.hitOriginalMaterials = [];
+  }
+
   function damageAnimal(animal, damage = 1) {
     if (!animal || animal.dead || !animals.includes(animal)) return null;
+    if (animal.hitInvulnerableTimer > 0) {
+      return { dead: false, hp: animal.hp, name: animal.name, meat: 0, invulnerable: true };
+    }
+
     animal.hp = Math.max(0, animal.hp - Math.max(1, Math.floor(Number(damage) || 1)));
     animal.state = 'hurt';
-    animal.hurtTimer = 0.22;
-    if (animal.hp > 0) return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
+    animal.hurtTimer = ANIMAL_HIT_INVULNERABILITY;
+    animal.hitStunTimer = ANIMAL_HIT_INVULNERABILITY;
+    animal.hitInvulnerableTimer = ANIMAL_HIT_INVULNERABILITY;
+    animal.hitFlashTimer = ANIMAL_HIT_INVULNERABILITY;
+    setAnimalHitFlash(animal, true);
+
+    const awayX = animal.x - camera.position.x;
+    const awayZ = animal.z - camera.position.z;
+    const awayLength = Math.hypot(awayX, awayZ) || 1;
+    animal.knockbackVelocityX = (awayX / awayLength) * 7.2;
+    animal.knockbackVelocityZ = (awayZ / awayLength) * 7.2;
+
+    if (animal.hp > 0) {
+      return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
+    }
     const result = { dead: true, hp: 0, name: animal.name, meat: getMeatYield(animal) };
     removeAnimal(animal);
     return result;
@@ -626,7 +673,44 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
     for (const animal of [...animals]) {
       if (animal.dead) continue;
-      animal.hurtTimer = Math.max(0, (animal.hurtTimer || 0) - dt);
+
+      animal.hitInvulnerableTimer = Math.max(0, animal.hitInvulnerableTimer - dt);
+      animal.hitFlashTimer = Math.max(0, animal.hitFlashTimer - dt);
+      if (animal.hitFlashTimer <= 0 && animal.hitOriginalMaterials?.length) {
+        setAnimalHitFlash(animal, false);
+      }
+
+      animal.hitStunTimer = Math.max(0, animal.hitStunTimer - dt);
+      animal.hurtTimer = animal.hitStunTimer;
+      if (animal.hitStunTimer > 0) {
+        const nextX = animal.x + animal.knockbackVelocityX * dt;
+        const nextZ = animal.z + animal.knockbackVelocityZ * dt;
+        const nextY = world.heightAt(nextX, nextZ);
+        const blocked = Number.isFinite(nextY)
+          ? world.isForestBlocked?.(
+            nextX, nextZ, nextY, SPECIES[animal.kind].height, SPECIES[animal.kind].radius * 0.65
+          )
+          : null;
+        if (Number.isFinite(nextY) && !world.getWaterRegionAt?.(nextX, nextZ) && !blocked?.blocked) {
+          animal.x = nextX;
+          animal.y = nextY;
+          animal.z = nextZ;
+          animal.root.position.x = nextX;
+          animal.root.position.z = nextZ;
+          animal.root.rotation.y = Math.atan2(animal.knockbackVelocityX, animal.knockbackVelocityZ);
+        } else {
+          animal.knockbackVelocityX = 0;
+          animal.knockbackVelocityZ = 0;
+        }
+        const drag = Math.exp(-8.5 * dt);
+        animal.knockbackVelocityX *= drag;
+        animal.knockbackVelocityZ *= drag;
+        const knockbackSpeed = Math.hypot(animal.knockbackVelocityX, animal.knockbackVelocityZ);
+        animateModel(animal, dt, knockbackSpeed > 0.15, knockbackSpeed);
+        continue;
+      }
+      animal.hurtTimer = 0;
+
       const distance = Math.hypot(animal.x - playerX, animal.z - playerZ);
       if (distance > 360) {
         removeAnimal(animal);
