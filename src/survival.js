@@ -47,15 +47,15 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     branch: 0, fiber: 0, leaves: 0, sharpShard: 0, rope: 0, handle: 0,
     stoneWedge: 0, bark: 0, ironScrap: 0, ironOre: 0, ironIngot: 0, metalFastener: 0, rawMeat: 0,
     woodAxe: false, woodPickaxe: false, stoneAxe: false, stonePickaxe: false,
-    ironAxe: false, ironPickaxe: false,
+    ironAxe: false, ironPickaxe: false, wool: 0,
   };
   const RESOURCE_IDS = [
     'logs', 'planks', 'sticks', 'stone',
     'branch', 'fiber', 'leaves', 'sharpShard', 'rope', 'handle',
-    'stoneWedge', 'bark', 'ironScrap', 'ironOre', 'ironIngot', 'metalFastener', 'rawMeat',
+    'stoneWedge', 'bark', 'ironScrap', 'ironOre', 'ironIngot', 'metalFastener', 'rawMeat', 'wool',
   ];
   const TOOL_IDS = ['woodAxe', 'woodPickaxe', 'stoneAxe', 'stonePickaxe', 'ironAxe', 'ironPickaxe'];
-  const STATION_OUTPUTS = ['fieldWorkplace', 'woodWorkshop', 'furnace', 'fullWorkbench'];
+  const STATION_OUTPUTS = ['fieldWorkplace', 'woodWorkshop', 'furnace', 'fullWorkbench', 'bed'];
   const ITEM_IDS = [...RESOURCE_IDS, ...TOOL_IDS];
   const STACK_LIMIT = 64;
 
@@ -116,10 +116,12 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let woodWorkshop = saved && saved.woodWorkshop ? saved.woodWorkshop : null;
   let furnace = saved && saved.furnace ? saved.furnace : null;
   let fullWorkbench = saved && saved.fullWorkbench ? saved.fullWorkbench : null;
+  let bed = saved && saved.bed ? saved.bed : null;
   let workbenchGroup = null;
   let woodWorkshopGroup = null;
   let furnaceGroup = null;
   let fullWorkbenchGroup = null;
+  let bedGroup = null;
   let fiberNodes = [];
   let branchNodes = [];
   let stickNodes = [];
@@ -185,6 +187,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         woodWorkshop,
         furnace,
         fullWorkbench,
+        bed,
         fiberNodes: fiberNodes.map((node) => ({
           x: node.x, y: node.y, z: node.z, size: node.size, angle: node.angle,
           active: node.active, hp: node.hp, due: node.due,
@@ -950,6 +953,20 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     } else if (id === 'ironIngot') {
       toolPart(group, new THREE.BoxGeometry(0.42, 0.17, 0.25), metalEdgeMaterial, 0, -0.10, 0, 0, 1, 1, 1, 0.12);
       toolPart(group, new THREE.BoxGeometry(0.33, 0.055, 0.18), stoneHeadMaterial, 0, 0.005, 0, 0, 1, 1, 1, 0.12);
+    } else if (id === 'wool') {
+      const fleeceMaterial = new THREE.MeshStandardMaterial({ color: 0xf0ede4, roughness: 1, flatShading: true });
+      const fleeceLightMaterial = new THREE.MeshStandardMaterial({ color: 0xfffcf4, roughness: 1, flatShading: true });
+      const tuftGeometry = new THREE.DodecahedronGeometry(0.095, 0);
+      const tufts = [
+        [-0.10, -0.08, 0], [0, -0.12, 0.02], [0.10, -0.07, -0.01],
+        [-0.07, 0.035, 0.01], [0.04, 0.05, 0.04], [0.12, 0.02, -0.025],
+        [-0.02, 0.12, -0.02],
+      ];
+      for (let i = 0; i < tufts.length; i++) {
+        const [x, y, z] = tufts[i];
+        toolPart(group, tuftGeometry, i % 3 === 0 ? fleeceLightMaterial : fleeceMaterial,
+          x, y, z, (i - 3) * 0.08, 0.95, 0.86, 0.9);
+      }
     } else if (id === 'rawMeat') {
       const meatOuterMaterial = new THREE.MeshStandardMaterial({
         color: 0x813332, roughness: 0.92, flatShading: true,
@@ -1376,15 +1393,52 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     scene.add(group);
   }
 
+  function addBedMesh() {
+    if (!bed || bedGroup) return;
+    const group = new THREE.Group();
+    group.name = 'survival-bed';
+    group.position.set(bed.x, bed.y, bed.z);
+    group.rotation.y = bed.rotation || 0;
+    const frame = new THREE.MeshStandardMaterial({ color: 0x795335, roughness: 0.94 });
+    const frameLight = new THREE.MeshStandardMaterial({ color: 0x9a7049, roughness: 0.94 });
+    const mattress = new THREE.MeshStandardMaterial({ color: 0xe8e3d8, roughness: 1 });
+    const pillow = new THREE.MeshStandardMaterial({ color: 0xf8f4e9, roughness: 1 });
+    const blanket = new THREE.MeshStandardMaterial({ color: 0x8e4a45, roughness: 0.98 });
+    const part = (geometry, material, x, y, z) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.noCollider = true;
+      group.add(mesh);
+      return mesh;
+    };
+    for (const x of [-0.36, 0.36]) {
+      for (const z of [-0.82, 0.82]) {
+        part(new THREE.BoxGeometry(0.13, 0.43, 0.13), frame, x, 0.215, z);
+      }
+    }
+    part(new THREE.BoxGeometry(0.88, 0.15, 1.92), frameLight, 0, 0.47, 0);
+    part(new THREE.BoxGeometry(0.82, 0.22, 1.84), mattress, 0, 0.64, 0.015);
+    part(new THREE.BoxGeometry(0.76, 0.09, 0.94), blanket, 0, 0.79, 0.40);
+    part(new THREE.BoxGeometry(0.49, 0.10, 0.32), pillow, 0, 0.80, -0.61);
+    part(new THREE.BoxGeometry(0.12, 0.78, 0.98), frame, 0, 0.62, -0.93);
+    part(new THREE.BoxGeometry(0.90, 0.08, 0.10), frameLight, 0, 0.98, -0.93);
+    bedGroup = group;
+    scene.add(group);
+  }
+
   function addStationMesh(kind) {
     if (kind === 'field') addWorkbenchMesh();
     else if (kind === 'woodWorkshop') addWoodWorkshopMesh();
     else if (kind === 'furnace') addFurnaceMesh();
     else if (kind === 'fullWorkbench') addFullWorkbenchMesh();
+    else if (kind === 'bed') addBedMesh();
   }
   addWoodWorkshopMesh();
   addFurnaceMesh();
   addFullWorkbenchMesh();
+  addBedMesh();
 
   const ui = document.getElementById('ui') || document.body;
   const toggle = document.createElement('button');
@@ -1502,6 +1556,14 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   mobileHit.textContent = 'УДАР';
   ui.appendChild(mobileHit);
 
+  const sleepButton = document.createElement('button');
+  sleepButton.id = 'survival-sleep-button';
+  sleepButton.className = 'survival-sleep-button';
+  sleepButton.type = 'button';
+  sleepButton.textContent = mobileMode ? 'СПАТЬ' : 'E · СПАТЬ';
+  sleepButton.hidden = true;
+  ui.appendChild(sleepButton);
+
   const resourceEl = panel.querySelector('#survival-resources');
   const heldNameEl = panel.querySelector('#survival-held-name');
   const benchStatusEl = panel.querySelector('#survival-bench-status');
@@ -1525,6 +1587,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     ironScrap: 'Железный лом', ironOre: 'Железная руда',
     ironIngot: 'Железный слиток', metalFastener: 'Металлическое крепление',
     rawMeat: 'Сырое мясо',
+    wool: 'Шерсть',
+    bed: 'Кровать',
     fieldWorkplace: 'Полевое рабочее место',
     woodWorkshop: 'Деревянная мастерская',
     furnace: 'Печь',
@@ -1625,6 +1689,10 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   function nearFullWorkbench() {
     return !!fullWorkbench && Math.hypot(camera.position.x - fullWorkbench.x, camera.position.z - fullWorkbench.z) <= 5.0;
   }
+  function nearBed() {
+    return !!bed && Math.hypot(camera.position.x - bed.x, camera.position.z - bed.z) <= 3.8 &&
+      Math.abs(camera.position.y - (bed.y + 0.9)) <= 3.2;
+  }
   function nearStation(kind) {
     if (kind === 'field') return nearWorkbench();
     if (kind === 'wood') return nearWoodWorkshop();
@@ -1651,6 +1719,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     ironScrap: '<g stroke="#493d35" stroke-width="2"><path d="m9 17 22-8 24 14-8 29-28 4-10-18Z" fill="#786f68"/><path d="m9 17 22-8-3 22-9 25-10-18Z" fill="#4e5453"/><path d="m31 9 24 14-8 29-19-21Z" fill="#a06b47"/></g>',
     ironOre: '<g stroke="#4d4741" stroke-width="2"><path d="m8 40 7-23 20-8 21 14 1 22-21 10-21-5Z" fill="#77736c"/><path d="m15 17 20-8-3 22-24 9Z" fill="#a16b4c"/><path d="m32 31 24-8 1 22-21 10Z" fill="#5d615e"/></g>',
     ironIngot: '<g stroke="#42484a" stroke-width="2" stroke-linejoin="round"><path d="m9 25 36-11 11 9-36 13Z" fill="#aeb5b4"/><path d="m20 36 36-13v14L20 50Z" fill="#747d80"/><path d="m9 25 11 11v14L9 38Z" fill="#8d9797"/></g>',
+    wool: '<g fill="#f3f0e7" stroke="#bdb8aa" stroke-width="2"><circle cx="23" cy="35" r="13"/><circle cx="34" cy="24" r="13"/><circle cx="44" cy="36" r="14"/><circle cx="33" cy="45" r="12"/><circle cx="15" cy="45" r="8" fill="#e2ded3"/><path d="M22 18q11-9 22 0" fill="none" stroke="#fff" stroke-width="3"/></g>',
+    bed: '<g stroke-linejoin="round" stroke-width="2"><path d="M12 17v34M52 14v37" stroke="#65452e" stroke-width="5"/><path d="M12 34h40v15H12Z" fill="#8b6040" stroke="#553b29"/><path d="M15 22h35v15H15Z" fill="#e6e1d5" stroke="#aaa396"/><path d="M18 22h14v10H18Z" fill="#f7f3e9" stroke="#bdb8ac"/><path d="M33 35h17v11H33Z" fill="#b14e48"/><path d="M12 49h40" stroke="#6b4a31" stroke-width="4"/></g>',
     rawMeat: '<g stroke="#71302f" stroke-width="2" stroke-linejoin="round"><path d="M10 39C7 29 14 17 27 13c12-4 25 1 29 12 5 12-3 24-17 28-13 4-25-2-29-14Z" fill="#9d3f3d"/><path d="M15 37c-1-8 6-16 16-19 10-3 20 2 22 11 2 9-5 18-16 21-10 3-19-2-22-13Z" fill="#d87973"/><path d="M23 29c5-5 13-8 20-5 4 1 7 4 8 8-5-3-10-4-16-2-5 1-9 4-12 8-2-3-2-6 0-9Z" fill="#efaaa0" stroke="none"/><path d="M19 40c5 5 13 7 20 4" fill="none" stroke="#f2b6a8" stroke-width="3"/><path d="M29 18c5-2 10-2 14 0" fill="none" stroke="#f4c4b4" stroke-width="2.5"/></g>',
     metalFastener: '<g stroke="#50595a" stroke-width="3" fill="#9aa3a2"><path d="M13 17h38v8H13zM28 9h8v37h-8z"/><circle cx="32" cy="13" r="5" fill="#c7cccc"/></g>',
     stoneAxe: '<g stroke-linejoin="round"><path d="m25 55 13-45 5 2-13 45Z" fill="#a46e3d" stroke="#583b25" stroke-width="2"/><path d="m38 14 5-12 18 4 1 15-12 8-13-4Z" fill="#7e8585" stroke="#42494b" stroke-width="2"/><path d="m43 4 18 2 1 15-8-4-12-2Z" fill="#b9bfbb"/><path d="m38 14 5-10 4 15-2 8Z" fill="#60696b"/></g>',
@@ -1999,6 +2069,14 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
           { x: 2, y: 2, id: 'metalFastener' },
         ],
       },
+      {
+        id: 'bed', output: 'bed', count: 1, width: 3, height: 2,
+        station: 'wood',
+        cells: [
+          { x: 0, y: 0, id: 'wool' }, { x: 1, y: 0, id: 'wool' }, { x: 2, y: 0, id: 'wool' },
+          { x: 0, y: 1, id: 'planks' }, { x: 1, y: 1, id: 'planks' }, { x: 2, y: 1, id: 'planks' },
+        ],
+      },
     ];
 
     for (const recipe of recipes) {
@@ -2008,6 +2086,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       if (recipe.output === 'woodWorkshop' && woodWorkshop) continue;
       if (recipe.output === 'furnace' && furnace) continue;
       if (recipe.output === 'fullWorkbench' && fullWorkbench) continue;
+      if (recipe.output === 'bed' && bed) continue;
       if (TOOL_IDS.includes(recipe.output) && inventory[recipe.output]) continue;
       for (const mirrored of [false, true]) {
         for (let offsetY = 0; offsetY <= 3 - recipe.height; offsetY++) {
@@ -2104,6 +2183,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       woodWorkshop: 'Деревянная мастерская установлена.',
       furnace: 'Печь установлена.',
       fullWorkbench: 'Полноценный верстак установлен.',
+      bed: 'Кровать установлена. Ночью подойди к ней и нажми E, чтобы поспать.',
     };
     toast(stationMessages[recipe.output] || 'Предмет изготовлен.');
   }
@@ -2122,6 +2202,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       'Деревянная мастерская: ' + (woodWorkshop ? (nearWoodWorkshop() ? 'рядом' : 'установлена') : 'нет'),
       'Печь: ' + (furnace ? (nearFurnace() ? 'рядом' : 'установлена') : 'нет'),
       'Полноценный верстак: ' + (fullWorkbench ? (nearFullWorkbench() ? 'рядом' : 'установлен') : 'нет'),
+      'Кровать: ' + (bed ? (nearBed() ? 'рядом' : 'установлена') : 'нет'),
     ];
     benchStatusEl.textContent = stationLines.join(' · ');
 
@@ -2233,7 +2314,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   function placeStation(kind) {
     const existing = kind === 'field' ? workbench :
       kind === 'woodWorkshop' ? woodWorkshop :
-      kind === 'furnace' ? furnace : fullWorkbench;
+      kind === 'furnace' ? furnace :
+      kind === 'fullWorkbench' ? fullWorkbench : bed;
     if (existing) return true;
     if (player.mode === 'fly' || player.swimming || !player.grounded) {
       toast('Станцию можно установить только на земле.');
@@ -2246,7 +2328,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     if (forward.lengthSq() < 0.001) forward.set(0, 0, -1);
     forward.normalize();
 
-    const occupiedStations = [workbench, woodWorkshop, furnace, fullWorkbench].filter(Boolean);
+    const occupiedStations = [workbench, woodWorkshop, furnace, fullWorkbench, bed].filter(Boolean);
     const distances = [2.6, 3.4, 4.2, 5.0];
     let chosen = null;
     for (const distance of distances) {
@@ -2268,12 +2350,31 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     else if (kind === 'woodWorkshop') woodWorkshop = chosen;
     else if (kind === 'furnace') furnace = chosen;
     else if (kind === 'fullWorkbench') fullWorkbench = chosen;
+    else if (kind === 'bed') bed = chosen;
     addStationMesh(kind);
     return true;
   }
 
   function placeWorkbench() {
     return placeStation('field');
+  }
+
+  function sleepAtBed() {
+    if (!nearBed()) {
+      toast('Подойди ближе к кровати.');
+      return false;
+    }
+    if (player.mode !== 'walk' || player.swimming || !player.grounded) {
+      toast('Чтобы лечь спать, нужно стоять рядом с кроватью на земле.');
+      return false;
+    }
+    if (typeof options.onSleep !== 'function' || options.onSleep() !== true) {
+      toast('Спать можно только ночью. Дождись темноты.');
+      return false;
+    }
+    save();
+    toast('Ты поспал. Наступило утро!');
+    return true;
   }
 
   function currentTarget() {
@@ -2633,6 +2734,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   });
   craftOutputEl.addEventListener('click', () => takeCraftResult());
   mobileHit.addEventListener('click', () => hitTarget());
+  sleepButton.addEventListener('click', () => sleepAtBed());
 
   window.addEventListener('keydown', (event) => {
     if (event.code === 'KeyR' && !event.repeat && !panelOpen &&
@@ -2651,6 +2753,9 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       event.preventDefault();
       event.stopImmediatePropagation();
       showModeratorPanel(false);
+    } else if (!panelOpen && event.code === 'KeyE' && !event.repeat && nearBed()) {
+      event.preventDefault();
+      sleepAtBed();
     } else if (!mobileMode && event.code === 'KeyE' && !event.repeat) {
       event.preventDefault();
       showPanel(!panelOpen);
@@ -2692,6 +2797,9 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
 
   function update(dt) {
     messageCooldown = Math.max(0, messageCooldown - dt);
+    const showSleepButton = nearBed() && !panelOpen && !moderatorOpen &&
+      player.mode === 'walk' && !player.swimming;
+    if (sleepButton.hidden === showSleepButton) sleepButton.hidden = !showSleepButton;
     updateHunger(dt);
     updateCriticalParticles(dt);
     hitCooldown = Math.max(0, hitCooldown - dt);
@@ -2816,6 +2924,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     if (id === 'woodWorkshop') return !!woodWorkshop;
     if (id === 'furnace') return !!furnace;
     if (id === 'fullWorkbench') return !!fullWorkbench;
+    if (id === 'bed') return !!bed;
     return false;
   }
 
@@ -2858,7 +2967,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     const groups = [
       { title: 'РЕСУРСЫ И МАТЕРИАЛЫ', ids: RESOURCE_IDS.filter((id) => id !== 'branch') },
       { title: 'ИНСТРУМЕНТЫ', ids: TOOL_IDS },
-      { title: 'РАБОЧИЕ СТАНЦИИ', ids: STATION_OUTPUTS },
+      { title: 'СТАНЦИИ И МЕБЕЛЬ', ids: STATION_OUTPUTS },
     ];
     let visibleCount = 0;
     for (const group of groups) {
@@ -2879,6 +2988,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
           woodWorkshop: 'woodWorkshop',
           furnace: 'furnace',
           fullWorkbench: 'fullWorkbench',
+          bed: 'bed',
         })[id] : id;
         const button = document.createElement('button');
         button.type = 'button';
