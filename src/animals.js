@@ -641,6 +641,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     biteCooldown = source === 'hunger' ? 1.0 : 1.45;
     invulnerable = 0.8;
     health = Math.max(0, health - 1);
+    options.onDamage?.(source);
     player.triggerHurtAnimation?.();
     hud.setHealth?.(health, MAX_HEALTH, true);
     if (health <= 0) {
@@ -658,6 +659,16 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       hud.toast('Волк укусил вас. Уходите от него!');
     }
     return true;
+  }
+
+  function healPlayer(amount = 1) {
+    const before = health;
+    const restored = Number.isFinite(Number(amount))
+      ? Math.max(0, Number(amount))
+      : 1;
+    health = Math.min(MAX_HEALTH, health + restored);
+    if (health > before) hud.setHealth?.(health, MAX_HEALTH, false);
+    return health > before;
   }
 
   function updateWolf(wolf, dt, playerX, playerZ) {
@@ -822,6 +833,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     getMeatYield,
     damageAnimal,
     damagePlayer,
+    healPlayer,
     get count() { return animals.length; },
     get health() { return health; },
     getSaveState,
