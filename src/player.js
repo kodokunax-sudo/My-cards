@@ -149,17 +149,15 @@ function createPlayerAvatar(scene) {
     return { shoulder, elbow, hand };
   }
 
-  // Keep the full-body arms in a separate render layer. The first-person
-  // camera uses layers 0 and 2, while the articulated survival hand/tool
-  // model is rendered on layer 0. This prevents the avatar arms from being
-  // drawn underneath the dedicated first-person arms (the "three arms" bug).
+  // First-person rendering only shows the two articulated arms. The torso,
+  // head and legs remain in the world model but are kept off the camera layer.
+  // A camera-attached right hand replaces the avatar's right arm while grounded;
+  // the articulated right arm is enabled for swimming, jumping, falling and flight.
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
-  // The ordinary left arm belongs to the visible character body and follows
-  // the body's walk/swim/fall animation. Only the avatar's right arm is hidden,
-  // because the animated first-person right hand replaces it in the camera.
   leftArm.shoulder.traverse((object) => object.layers.set(0));
-  rightArm.shoulder.traverse((object) => object.layers.set(1));
+  rightArm.shoulder.traverse((object) => object.layers.set(0));
+  rightArm.shoulder.visible = false;
 
   function makeLeg(side) {
     const hip = new THREE.Group();
@@ -201,6 +199,9 @@ function createPlayerAvatar(scene) {
 
   let phase = 0;
   function animate(dt, speed, sprinting, swimming, underwater, flying, grounded, verticalVelocity) {
+    // Replace the camera hand with the actual animated right arm whenever
+    // the avatar performs a full-body movement animation.
+    rightArm.shoulder.visible = swimming || flying || !grounded;
     const moveAmount = THREE.MathUtils.clamp(speed / (sprinting ? 10.2 : 5.4), 0, 1);
     let leftShoulderX = 0;
     let rightShoulderX = 0;
@@ -339,15 +340,13 @@ function createPlayerAvatar(scene) {
     motion.rotation.z += (bodyZ - motion.rotation.z) * blend;
   }
 
-  // Keep the actual avatar body on the first-person camera layer. The head and
-  // neck stay hidden to prevent clipping; the left arm remains attached to the
-  // torso and visible, while only the right body arm is replaced by the animated
-  // first-person tool/hand model.
-  root.traverse((object) => object.layers.set(0));
+  // Hide every body part from the first-person camera, then explicitly
+  // expose only the two articulated arms on camera layer 0.
+  root.traverse((object) => object.layers.set(1));
   head.layers.set(1);
   neck.layers.set(1);
   leftArm.shoulder.traverse((object) => object.layers.set(0));
-  rightArm.shoulder.traverse((object) => object.layers.set(1));
+  rightArm.shoulder.traverse((object) => object.layers.set(0));
 
   root.visible = true;
   hitbox.visible = false;
