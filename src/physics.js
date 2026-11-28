@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 const EPSILON = 0.035;
 const CELL_SIZE = 32;
+const FLOOR_CELL_SIZE = 64;
 const ROUND_GEOMETRIES = new Set([
   'CylinderGeometry', 'ConeGeometry', 'SphereGeometry', 'LatheGeometry',
 ]);
@@ -29,6 +30,8 @@ export function createPhysicsWorld(scene, worldInfo = null) {
   scene.updateMatrixWorld(true);
 
   const floors = [];
+  const floorGrid = new Map();
+  const nearbyFloorScratch = [];
   const colliders = [];
   const grid = new Map();
   const raycaster = new THREE.Raycaster();
@@ -45,6 +48,35 @@ export function createPhysicsWorld(scene, worldInfo = null) {
   const resolveLocal = new THREE.Vector3();
   const nearbyShapeScratch = [];
   let nearbyQueryStamp = 0;
+
+  function insertFloor(object) {
+    const geometry = object.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (!geometry.boundingBox || geometry.boundingBox.isEmpty()) return;
+    const bounds = geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
+    const minCellX = Math.floor(bounds.min.x / FLOOR_CELL_SIZE);
+    const maxCellX = Math.floor(bounds.max.x / FLOOR_CELL_SIZE);
+    const minCellZ = Math.floor(bounds.min.z / FLOOR_CELL_SIZE);
+    const maxCellZ = Math.floor(bounds.max.z / FLOOR_CELL_SIZE);
+    floors.push(object);
+    for (let cx = minCellX; cx <= maxCellX; cx++) {
+      for (let cz = minCellZ; cz <= maxCellZ; cz++) {
+        const key = cellKey(cx, cz);
+        let bucket = floorGrid.get(key);
+        if (!bucket) { bucket = []; floorGrid.set(key, bucket); }
+        bucket.push(object);
+      }
+    }
+  }
+
+  function nearbyFloors(x, z) {
+    nearbyFloorScratch.length = 0;
+    const cx = Math.floor(x / FLOOR_CELL_SIZE);
+    const cz = Math.floor(z / FLOOR_CELL_SIZE);
+    const bucket = floorGrid.get(cellKey(cx, cz));
+    if (bucket?.length) nearbyFloorScratch.push(...bucket);
+    return nearbyFloorScratch;
+  }
 
   function insertCollider(shape) {
     colliders.push(shape);
@@ -174,7 +206,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
 
     // A thin ribbon can be walkable without becoming a giant OBB collider.
     // Collect its triangles for floor raycasts first, then honour noCollider.
-    if (object.userData.walkable) floors.push(object);
+    if (object.userData.walkable) insertFloor(object);
     if (object.userData.noCollider) return;
 
     const geometry = object.geometry;
@@ -232,11 +264,12 @@ export function createPhysicsWorld(scene, worldInfo = null) {
       best = terrainY;
     }
 
-    if (floors.length) {
+    const floorCandidates = nearbyFloors(x, z);
+    if (floorCandidates.length) {
       raycaster.set(rayOrigin.set(x, high + 0.08, z), down);
       raycaster.near = 0;
       raycaster.far = maxStepUp + maxDrop + 0.16;
-      const hits = raycaster.intersectObjects(floors, false);
+      const hits = raycaster.intersectObjects(floorCandidates, false);
       for (const hit of hits) {
         const y = hit.point.y;
         if (y < low || y > high) continue;
@@ -474,6 +507,6 @@ export function createPhysicsWorld(scene, worldInfo = null) {
     isBlocked,
     isHeadBlocked,
     resolvePosition,
-    stats: { floorMeshes: floors.length, colliderShapes: colliders.length, gridCells: grid.size },
+    stats: { floorMeshes: floors.length, floorGridCells: floorGrid.size, colliderShapes: colliders.length, gridCells: grid.size },
   };
 }
