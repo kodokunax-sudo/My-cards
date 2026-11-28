@@ -46,6 +46,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
   const candidates = [];
   const candidateByMesh = new Map();
+  const pendingCandidates = new Set();
   let disposed = false;
   let enabled = supported;
   let topologyDirty = true;
@@ -90,6 +91,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
     }
     candidate.query = null;
     candidate.pending = false;
+    pendingCandidates.delete(candidate);
     topologyDirty = true;
     candidateByMesh.delete(object);
     const index = candidates.indexOf(candidate);
@@ -288,7 +290,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
   }
 
   function pollQueries(now) {
-    for (const candidate of candidates) {
+    for (const candidate of pendingCandidates) {
       if (!candidate.pending || !candidate.query) continue;
 
       let available = false;
@@ -318,6 +320,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
       candidate.query = null;
       candidate.pending = false;
       candidate.queryGeneration = -1;
+      pendingCandidates.delete(candidate);
     }
   }
 
@@ -369,6 +372,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
         candidate.pending = true;
         candidate.queryGeneration = generation;
         candidate.lastIssuedGeneration = generation;
+        pendingCandidates.add(candidate);
         issued++;
       }
     } finally {
@@ -442,11 +446,12 @@ export function createOcclusionCuller(renderer, scene, camera) {
   function dispose() {
     if (disposed) return;
     restoreVisibility();
-    for (const candidate of candidates) {
+    for (const candidate of pendingCandidates) {
       if (candidate.query) gl.deleteQuery(candidate.query);
       candidate.query = null;
       candidate.pending = false;
     }
+    pendingCandidates.clear();
     depthTarget?.dispose();
     proxy.geometry.dispose();
     proxyMaterial.dispose();
