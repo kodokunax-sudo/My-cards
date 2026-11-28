@@ -2312,7 +2312,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   const analyticHeightAt = createHeightFunction(baseHeightAt, riverProfiles, BRIDGE_DECK_TOP_Y);
   const heightAt = createRenderedTerrainSampler(analyticHeightAt);
   const renderables = [];
-  const streamer = createWorldChunkStreamer({ mobile: mobileMode });
+  const streamer = createWorldChunkStreamer({ mobile: mobileMode, scene, renderables });
   let streamTick = 0;
   const terrain = createTerrain(scene, analyticHeightAt, renderables, streamer);
 
@@ -2468,6 +2468,14 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
       };
     },
     get streamingProgress() { return streamer.progress; },
+    get chunkStats() {
+      return {
+        terrain: streamer.loaded,
+        forest: forests.chunks,
+        cover: groundCover.chunks,
+        rocks: rocks.chunks,
+      };
+    },
     getWaterRegionAt(x, z) {
       return this.waterRegions.find((region) => region.contains(x, z)) || null;
     },
