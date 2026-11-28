@@ -1668,6 +1668,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     },
     get count() { return trees.length; },
     get chunks() { return chunks.size; },
+    get pendingCount() { return pendingChunks.size; },
     meshes: [],
     getInteractiveMeshes,
     trees,
