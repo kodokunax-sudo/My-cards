@@ -464,6 +464,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     animal.deathRoll = Math.random() < 0.5 ? -1 : 1;
     const groundY = world.heightAt(animal.x, animal.z);
     animal.deathBaseY = Number.isFinite(groundY) ? groundY : animal.y;
+    animal.deathStartY = animal.kind === 'bird' ? animal.y : animal.deathBaseY;
     animal.deathRestHeight = Math.max(0.18, Math.min(0.48, SPECIES[animal.kind].height * 0.27));
     animal.deathParticlesSpawned = false;
     animal.deathSlideX = animal.knockbackVelocityX * 0.10;
@@ -478,11 +479,12 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
     animal.root.rotation.z = animal.deathRoll * angle;
     animal.root.rotation.x = Math.sin(progress * Math.PI) * 0.07;
-    animal.root.position.set(
-      animal.x,
-      animal.deathBaseY + animal.deathRestHeight * eased,
-      animal.z
+    const deathY = THREE.MathUtils.lerp(
+      animal.deathStartY ?? animal.deathBaseY,
+      animal.deathBaseY + animal.deathRestHeight,
+      eased
     );
+    animal.root.position.set(animal.x, deathY, animal.z);
 
     for (let i = 0; i < animal.legs.length; i++) {
       animal.legs[i].rotation.x = (i % 2 === 0 ? 1 : -1) * Math.sin(progress * Math.PI) * 0.7;
