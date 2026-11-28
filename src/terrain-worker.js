@@ -7,7 +7,7 @@ self.addEventListener('message', (event) => {
   try {
     const data = generateTerrainChunkData(message.options);
     if (!data) { self.postMessage({ id, data: null }); return; }
-    const transfer = [data.positions.buffer, data.colors.buffer, data.uvs.buffer,
+    const transfer = [data.positions.buffer, data.colors.buffer, data.uvs.buffer, data.normals.buffer,
       data.normalIndices.buffer, data.indices.buffer, data.lowIndices.buffer];
     self.postMessage({ id, data }, transfer);
   } catch (error) {
