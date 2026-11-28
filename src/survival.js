@@ -3085,7 +3085,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         if (sticksChanged) flushInstanceBuffer(stickMesh);
         if (leavesChanged) flushInstanceBuffer(leafMesh);
         const woodYield = 2 + Math.floor(Math.random() * 6);
-        scheduleDrop('logs', woodYield, target.tree.x + 0.55, target.tree.y + 0.25, target.tree.z + 0.3, 1.28);
+        scheduleDrop('logs', woodYield, target.tree.x + 0.55, target.tree.y + 0.25, target.tree.z + 0.3, 1.58);
         save();
         renderPanel();
         toast('Дерево падает! Древесина появится на земле после падения. Через 10 минут дерево вырастет снова.');
