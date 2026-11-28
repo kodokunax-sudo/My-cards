@@ -2246,6 +2246,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   };
   const digging = createDigging(scene, heightAt, canDigAt);
   const digAwareHeightAt = (x, z) => digging.heightAt(x, z);
+  let previousDiggingTime = 0;
 
   // Prebuild every terrain/river chunk inside the initial 1.48km bubble,
   // plus a 3x3 neighborhood of forest, ground cover and rocks. Nothing else
@@ -2279,6 +2280,11 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     canDigAt,
     digging,
     update(time, playerPosition = { x: -1600, z: 900 }) {
+      const diggingDelta = previousDiggingTime > 0
+        ? Math.min(0.05, Math.max(0, time - previousDiggingTime))
+        : 1 / 60;
+      previousDiggingTime = time;
+      digging.update(diggingDelta);
       digging.syncMapCenter(playerPosition.x, playerPosition.z);
       river.waterMaterial.userData.setTime(time);
       tributary.waterMaterial.userData.setTime(time);
