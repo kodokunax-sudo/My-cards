@@ -721,7 +721,7 @@ function animate() {
 
   try {
     performanceMonitor.measure('occlusion', () => {
-      if (started) occlusionCuller.update(quality);
+      if (started) occlusionCuller.update(quality, frameMs);
     });
     performanceMonitor.measure('render', () => {
       if (composer) composer.render();
