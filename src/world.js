@@ -975,16 +975,18 @@ function createTerrain(scene, heightAt, renderables, streamer) {
 
     const centerX = originX + chunkSize * 0.5;
     const centerZ = originZ + chunkSize * 0.5;
-    // Translate regular BufferAttributes before packing them into an interleaved VBO.
+    // Both LOD meshes own independent vertex buffers. Sharing one interleaved
+    // attribute between two geometries makes disposal of either chunk unsafe.
     geometry.translate(-centerX, 0, -centerZ);
-    interleaveStaticGeometryVBO(geometry);
-
     const lowGeometry = new THREE.BufferGeometry();
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
-      lowGeometry.setAttribute(name, attribute);
+      lowGeometry.setAttribute(name, new THREE.BufferAttribute(
+        attribute.array.slice(), attribute.itemSize, attribute.normalized
+      ));
     }
     lowGeometry.setIndex(lowIndices);
 
+    interleaveStaticGeometryVBO(geometry);
     lowGeometry.computeBoundingSphere();
     geometry.computeBoundingSphere();
     return { geometry, lowGeometry, centerX, centerZ, cx, cz };
