@@ -688,10 +688,10 @@ function animate() {
   performanceMonitor.measure('environment', () => {
     sky.update(elapsed, camera, nightProgress, dayPhase);
     env.setTimeOfDay(nightProgress, dayPhase);
+    if (env.update(elapsed, renderer.getPixelRatio(), camera.position)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
   });
-  if (env.update(elapsed, renderer.getPixelRatio(), camera.position)) {
-    renderer.shadowMap.needsUpdate = true;
-  }
   const streamProgress = performanceMonitor.measure('world', () => world.update(elapsed, camera.position));
   const worldLoading = document.getElementById('world-loading');
   if (worldLoading && streamProgress) {
