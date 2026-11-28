@@ -2546,6 +2546,58 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   const forests = createForests(scene, heightAt, routePoints, rnd, renderables);
   const groundCover = createGroundCover(scene, heightAt, routePoints, rnd, renderables);
   const rocks = createRocks(scene, heightAt, routePoints, rnd, renderables, [river.region, tributary.region]);
+  const distanceLodStates = new Map();
+  const lodBoundingSphere = new THREE.Sphere();
+  function updateChunkDistanceLod(cameraPosition, cameraFar = Infinity) {
+    const groups = new Map();
+    const presentGroups = new Set();
+    for (const mesh of renderables) {
+      const data = mesh.userData || {};
+      if (data.nativeLod) continue;
+      if (data.distanceLodGroup) {
+        let group = groups.get(data.distanceLodGroup);
+        if (!group) { group = []; groups.set(data.distanceLodGroup, group); }
+        group.push(mesh);
+        presentGroups.add(data.distanceLodGroup);
+        continue;
+      }
+      const maxDrawDistance = Number(data.maxDrawDistance);
+      if (!Number.isFinite(maxDrawDistance) || !mesh.geometry) continue;
+      mesh.updateWorldMatrix(true, false);
+      const bounds = mesh.boundingSphere || mesh.geometry.boundingSphere;
+      if (!bounds) continue;
+      lodBoundingSphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
+      const distance = Math.max(0, lodBoundingSphere.center.distanceTo(cameraPosition) - lodBoundingSphere.radius);
+      const limit = Math.min(maxDrawDistance, Number(cameraFar) || Infinity);
+      const wasVisible = data.distanceVisible !== false;
+      const visible = wasVisible ? distance <= limit + 70 : distance <= limit - 70;
+      data.distanceVisible = visible;
+      mesh.visible = visible;
+    }
+    for (const [groupId, meshes] of groups) {
+      const data = meshes[0].userData;
+      const distance = Math.hypot(
+        (Number(data.distanceLodCenterX) || 0) - cameraPosition.x,
+        (Number(data.distanceLodCenterZ) || 0) - cameraPosition.z
+      );
+      const switchDistance = Math.max(100, Number(data.distanceLodSwitch) || 1500);
+      const wasLow = distanceLodStates.get(groupId) === true;
+      const useLow = wasLow ? distance >= switchDistance - 100 : distance > switchDistance + 100;
+      distanceLodStates.set(groupId, useLow);
+      for (const mesh of meshes) {
+        const item = mesh.userData || {};
+        const maxDrawDistance = Number(item.maxDrawDistance) || Infinity;
+        const withinRange = distance <= Math.min(maxDrawDistance, Number(cameraFar) || Infinity) + 60;
+        const visible = withinRange && item.distanceLodLevel === (useLow ? 1 : 0);
+        item.distanceVisible = visible;
+        mesh.visible = visible;
+      }
+    }
+    for (const groupId of distanceLodStates.keys()) {
+      if (!presentGroups.has(groupId)) distanceLodStates.delete(groupId);
+    }
+  }
+
   const canSpawnResourceAt = (x, z, clearance = 9) => {
     if (Math.hypot(x, z) < 285 || Math.hypot(x + 1600, z - 900) < 92) return false;
     if (pointInReservedArea(x, z, routePoints)) return false;
@@ -2582,7 +2634,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   groundCover.updateNear(-1600, 900, initialChunkBuilds);
   rocks.updateNear(-1600, 900, initialChunkBuilds);
   onProgress('Ближайшая область готова.');
-  const terrainMaterial = terrain.find((mesh) => mesh?.material)?.material || null;
+  const terrainMaterial = terrain[0]?.levels?.[0]?.object?.material || terrain.find((mesh) => mesh?.material)?.material || null;
   digging.setTerrainMaterial(terrainMaterial);
   digging.syncMapCenter(-1600, 900);
 
@@ -2604,7 +2656,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     canSpawnResourceAt,
     canDigAt,
     digging,
-    update(time, playerPosition = { x: -1600, z: 900 }) {
+    update(time, playerPosition = { x: -1600, z: 900 }, cameraFar = Infinity) {
       digging.syncMapCenter(playerPosition.x, playerPosition.z);
       river.waterMaterial.userData.setTime(time);
       tributary.waterMaterial.userData.setTime(time);
@@ -2625,9 +2677,10 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
       const forestProgress = forests.updateNear(playerPosition.x, playerPosition.z, 0);
       const coverProgress = groundCover.updateNear(playerPosition.x, playerPosition.z, 0);
       const rockProgress = rocks.updateNear(playerPosition.x, playerPosition.z, 0);
+       updateChunkDistanceLod(playerPosition, cameraFar);
       return {
         pending: terrainProgress.pending + forestProgress.pending +
-          coverProgress.pending + rockProgress.pending,
+          coverProgress.pending + rockProgress.pending + forests.pendingCount,
         percent: terrainProgress.percent,
       };
     },
