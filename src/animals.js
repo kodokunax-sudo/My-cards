@@ -64,6 +64,12 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   const nearbyAnimalScratch = [];
   const ANIMAL_GRID_CELL = 40;
   const ANIMAL_GRID_INTERVAL = 0.075;
+  const ANIMAL_RENDER_DISTANCE = mobile ? 155 : 260;
+  const ANIMAL_RENDER_HYSTERESIS = 24;
+  function animalGridKey(cx, cz) {
+    // World coordinates stay inside +/- 5600m, so this packed numeric key is collision-free.
+    return (cx + 256) * 512 + (cz + 256);
+  }
   let animalGridAccumulator = ANIMAL_GRID_INTERVAL;
   function rebuildAnimalGrid() {
     for (const bucket of animalGrid.values()) {
@@ -75,7 +81,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       if (animal.dead) continue;
       const cx = Math.floor(animal.x / ANIMAL_GRID_CELL);
       const cz = Math.floor(animal.z / ANIMAL_GRID_CELL);
-      const key = cx + ',' + cz;
+      const key = animalGridKey(cx, cz);
       let bucket = animalGrid.get(key);
       if (!bucket) {
         bucket = reusableAnimalBuckets.pop() || [];
@@ -92,7 +98,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const maxZ = Math.floor((z + radius) / ANIMAL_GRID_CELL);
     for (let cx = minX; cx <= maxX; cx++) {
       for (let cz = minZ; cz <= maxZ; cz++) {
-        const bucket = animalGrid.get(cx + ',' + cz);
+        const bucket = animalGrid.get(animalGridKey(cx, cz));
         if (bucket) nearbyAnimalScratch.push(...bucket);
       }
     }
@@ -687,7 +693,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   function animateModel(animal, dt, moving, speed) {
     animal.animationAccumulator = (animal.animationAccumulator || 0) + dt;
     const distanceToPlayer = Math.hypot(animal.x - camera.position.x, animal.z - camera.position.z);
-    const animationInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : 0.11;
+    const animationInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : distanceToPlayer < 260 ? 0.11 : 0.22;
     if (animationInterval > 0 && animal.animationAccumulator < animationInterval) return;
     const animationDt = animal.animationAccumulator;
     animal.animationAccumulator = 0;
@@ -1111,12 +1117,16 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       animal.hurtTimer = animal.hitStunTimer;
       const isAirborne = animal.airborne === true;
       const distanceToPlayer = Math.hypot(animal.x - playerX, animal.z - playerZ);
+      const wasVisible = animal.root.visible !== false;
+      animal.root.visible = wasVisible
+        ? distanceToPlayer <= ANIMAL_RENDER_DISTANCE + ANIMAL_RENDER_HYSTERESIS
+        : distanceToPlayer <= ANIMAL_RENDER_DISTANCE - ANIMAL_RENDER_HYSTERESIS;
       let animalDt = dt;
 
       // Keep reactions, knockback and nearby wildlife at full frame rate.
       // Distant idle wildlife runs its decision/movement logic at 30Hz or 9Hz.
       if (animal.hitStunTimer <= 0 && !isAirborne && animal.panicTimer <= 0) {
-        const aiInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : 0.11;
+        const aiInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : distanceToPlayer < 260 ? 0.11 : 0.22;
         if (aiInterval > 0) {
           animal.aiAccumulator += dt;
           if (animal.aiAccumulator < aiInterval) continue;
@@ -1170,6 +1180,13 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       }
       animal.hurtTimer = 0;
 
+      const despawnDistance = animal.kind === 'bird' ? 420 : 360;
+      if (distanceToPlayer > despawnDistance && animal.panicTimer <= 0 &&
+        !isAirborne && animal.hitStunTimer <= 0) {
+        removeAnimal(animal);
+        continue;
+      }
+
       if (animal.kind === 'bird') {
         updateBird(animal, animalDt, playerX, playerZ);
         continue;
@@ -1177,11 +1194,6 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
       if (animal.panicTimer > 0) {
         updatePanic(animal, animalDt, playerX, playerZ);
-        continue;
-      }
-
-      if (distanceToPlayer > 360) {
-        removeAnimal(animal);
         continue;
       }
       if (animal.kind === 'wolf') updateWolf(animal, animalDt, playerX, playerZ);
