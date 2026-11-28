@@ -2648,7 +2648,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       renderMiningProgress(1, 'ЗДЕСЬ НЕЛЬЗЯ КОПАТЬ');
       return;
     }
-    const missing = addToInventory('dirt', 1);
+    addToInventory('dirt', 1);
     save();
     renderPanel();
     toast('Блок грунта сломан: +1 грунт. Глубина: ' + result.depth + '/' + result.maxDepth + '.');
