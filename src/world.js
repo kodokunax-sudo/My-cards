@@ -770,12 +770,11 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   let unloadedTotal = 0;
 
   function enqueue(x, z, type, build, onUnload = null) {
-    jobs.push({ x, z, type, build, onUnload, done: false, object: null, order: jobs.length });
+    jobs.push({ x, z, type, build, onUnload, done: false, loading: false, promise: null, object: null, order: jobs.length });
   }
 
   function nearbyJobs(x, z) {
-    return jobs
-      .filter((job) => !job.done && Math.hypot(job.x - x, job.z - z) <= LOAD_RADIUS)
+    return jobs.filter((job) => !job.done && !job.loading && Math.hypot(job.x - x, job.z - z) <= LOAD_RADIUS)
       .sort((a, b) => {
         const da = Math.hypot(a.x - x, a.z - z);
         const db = Math.hypot(b.x - x, b.z - z);
@@ -785,22 +784,51 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   }
 
   function buildOne(job) {
-    if (!job || job.done) return;
-    job.done = true;
-    try {
-      job.object = job.build() || null;
-      if (job.object) loaded++;
-    } catch (error) {
-      job.object = null;
+    if (!job || job.done || job.loading) return job?.promise || null;
+    let result;
+    try { result = job.build(); }
+    catch (error) {
+      job.done = true;
       console.error('[World streaming] Chunk failed:', job.type, job.x, job.z, error);
+      return null;
     }
+    if (result && typeof result.then === 'function') {
+      job.loading = true;
+      job.promise = Promise.resolve(result).then((object) => {
+        job.object = object || null;
+        job.done = true;
+        if (job.object) loaded++;
+        return job.object;
+      }).catch((error) => {
+        job.done = true;
+        job.object = null;
+        console.error('[World streaming] Async chunk failed:', job.type, job.x, job.z, error);
+        return null;
+      }).finally(() => {
+        job.loading = false;
+        job.promise = null;
+      });
+      return job.promise;
+    }
+    job.object = result || null;
+    job.done = true;
+    if (job.object) loaded++;
+    return null;
+  }
+
+  function pendingNear(x, z) {
+    let count = 0;
+    for (const job of jobs) {
+      if (!job.done && Math.hypot(job.x - x, job.z - z) <= LOAD_RADIUS) count++;
+    }
+    return count;
   }
 
   function unloadFar(x, z, maxUnloads = 2) {
     let count = 0;
     for (const job of jobs) {
       if (count >= maxUnloads) break;
-      if (!job.done || !job.object || job.object.userData?.walkable) continue;
+      if (!job.done || job.loading || !job.object || job.object.userData?.walkable) continue;
       if (Math.hypot(job.x - x, job.z - z) <= UNLOAD_RADIUS) continue;
       const object = job.object;
       job.onUnload?.(object);
@@ -825,8 +853,8 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
       const buildLimit = Math.min(nearby.length, initialJobLimit);
       for (let i = 0; i < buildLimit; i++) {
         const job = nearby[i];
-        if (job.done) continue;
-        buildOne(job);
+        const task = buildOne(job);
+        if (task) await task;
         const yieldInterval = mobile ? 1 : 2;
         if (i % yieldInterval === yieldInterval - 1 || i === buildLimit - 1) {
           onProgress(mobile
@@ -835,9 +863,7 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
         }
       }
-      if (mobile && nearby.length > buildLimit) {
-        onProgress('Стартовая область готова. Остальной мир будет подгружаться во время игры.');
-      }
+      if (mobile && nearby.length > buildLimit) onProgress('Стартовая область готова. Остальной мир будет подгружаться во время игры.');
       return buildLimit;
     },
     update(x, z) {
@@ -847,7 +873,7 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
       return this.updateProgress(x, z);
     },
     updateProgress(x, z) {
-      const pending = nearbyJobs(x, z).length;
+      const pending = pendingNear(x, z);
       return { loaded, pending, percent: pending ? Math.round(loaded / (loaded + pending) * 100) : 100 };
     },
     unloadFar,
