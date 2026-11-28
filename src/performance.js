@@ -55,6 +55,8 @@ export function createPerformanceMonitor(renderer, scene, getWorldStats = () => 
     const calls = info?.render || {};
     const world = getWorldStats?.() || {};
     const heap = performance.memory?.usedJSHeapSize;
+    let objectCount = 0;
+    scene.traverse(() => { objectCount++; });
     const chunkText = [['террейн', world.terrain], ['лес', world.forest],
       ['кусты', world.cover], ['камни', world.rocks]]
       .filter((entry) => Number.isFinite(entry[1]))
@@ -66,7 +68,7 @@ export function createPerformanceMonitor(renderer, scene, getWorldStats = () => 
       'CPU кадра: ' + lastCpuMs.toFixed(1) + ' мс   DPR: ' + renderer.getPixelRatio().toFixed(2),
       ...phaseRows,
       'Draw calls: ' + (calls.calls ?? 0) + '   triangles: ' + (calls.triangles ?? 0).toLocaleString('ru-RU'),
-      'Геометрии: ' + (memory.geometries ?? 0) + '   текстуры: ' + (memory.textures ?? 0) + '   объектов сцены: ' + scene.children.length,
+      'Геометрии: ' + (memory.geometries ?? 0) + '   текстуры: ' + (memory.textures ?? 0) + '   объектов сцены: ' + objectCount,
       'Чанки: ' + chunkText + heapText,
     ].join('\n');
     lastPaint = now;
