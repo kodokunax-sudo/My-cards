@@ -289,12 +289,20 @@ function registerChunkMesh(mesh, renderables, maxDistance, occlusionCandidate = 
   mesh.frustumCulled = true;
   if (mesh.isInstancedMesh) mesh.computeBoundingSphere();
   else mesh.geometry.computeBoundingSphere();
-
-  // Kept for diagnostics and optional distance-based LOD later. Actual
-  // visibility is decided by Three.js per camera, including reflection cameras.
   mesh.userData.maxDrawDistance = maxDistance;
   mesh.userData.occlusionCandidate = occlusionCandidate;
   renderables.push(mesh);
+  renderables.occlusionCuller?.register?.(mesh);
+}
+
+function removeChunkMesh(mesh, renderables) {
+  if (!mesh) return;
+  renderables?.occlusionCuller?.unregister?.(mesh);
+  const index = renderables?.indexOf(mesh) ?? -1;
+  if (index >= 0) renderables.splice(index, 1);
+  mesh.parent?.remove(mesh);
+  if (mesh.userData?.chunkOwnsGeometry) mesh.geometry?.dispose?.();
+  mesh.dispose?.();
 }
 
 function createTerrainMaterial() {
@@ -747,16 +755,16 @@ function createHeightFunction(baseHeightAt, riverProfiles, bridgeDeckTopY) {
   };
 }
 
-function createWorldChunkStreamer({ mobile = false } = {}) {
+function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   const jobs = [];
   const LOAD_RADIUS = mobile ? 1250 : 1480;
+  const UNLOAD_RADIUS = mobile ? 1900 : 2200;
   const initialJobLimit = mobile ? 8 : Infinity;
   let loaded = 0;
+  let unloadedTotal = 0;
 
-  function enqueue(x, z, type, build) {
-    // Keep a lightweight registry only. A distant chunk is not queued until
-    // the player actually approaches it.
-    jobs.push({ x, z, type, build, done: false, order: jobs.length });
+  function enqueue(x, z, type, build, onUnload = null) {
+    jobs.push({ x, z, type, build, onUnload, done: false, object: null, order: jobs.length });
   }
 
   function nearbyJobs(x, z) {
@@ -774,11 +782,30 @@ function createWorldChunkStreamer({ mobile = false } = {}) {
     if (!job || job.done) return;
     job.done = true;
     try {
-      job.build();
+      job.object = job.build() || null;
       loaded++;
     } catch (error) {
+      job.object = null;
       console.error('[World streaming] Chunk failed:', job.type, job.x, job.z, error);
     }
+  }
+
+  function unloadFar(x, z, maxUnloads = 2) {
+    let count = 0;
+    for (const job of jobs) {
+      if (count >= maxUnloads) break;
+      if (!job.done || !job.object || job.object.userData?.walkable) continue;
+      if (Math.hypot(job.x - x, job.z - z) <= UNLOAD_RADIUS) continue;
+      const object = job.object;
+      job.onUnload?.(object);
+      removeChunkMesh(object, renderables);
+      job.object = null;
+      job.done = false;
+      loaded = Math.max(0, loaded - 1);
+      unloadedTotal++;
+      count++;
+    }
+    return count;
   }
 
   return {
@@ -788,8 +815,6 @@ function createWorldChunkStreamer({ mobile = false } = {}) {
       for (let i = 0; i < Math.min(count, nearby.length); i++) buildOne(nearby[i]);
     },
     async preloadNearby(x, z, onProgress = () => {}) {
-      // Phones only build a playable starting bubble. Remaining chunks are
-      // streamed in after the player enters the world, instead of blocking boot.
       const nearby = nearbyJobs(x, z);
       const buildLimit = Math.min(nearby.length, initialJobLimit);
       for (let i = 0; i < buildLimit; i++) {
@@ -799,8 +824,8 @@ function createWorldChunkStreamer({ mobile = false } = {}) {
         const yieldInterval = mobile ? 1 : 2;
         if (i % yieldInterval === yieldInterval - 1 || i === buildLimit - 1) {
           onProgress(mobile
-            ? `Готовим стартовую область... ${Math.round((i + 1) / buildLimit * 100)}%`
-            : `Подготавливаем ближайший мир... ${Math.round((i + 1) / buildLimit * 100)}%`);
+            ? 'Готовим стартовую область... ' + Math.round((i + 1) / buildLimit * 100) + '%'
+            : 'Подготавливаем ближайший мир... ' + Math.round((i + 1) / buildLimit * 100) + '%');
           await new Promise((resolve) => requestAnimationFrame(resolve));
         }
       }
@@ -810,6 +835,7 @@ function createWorldChunkStreamer({ mobile = false } = {}) {
       return buildLimit;
     },
     update(x, z) {
+      unloadFar(x, z, mobile ? 1 : 2);
       const nearby = nearbyJobs(x, z);
       if (nearby.length) buildOne(nearby[0]);
       return this.updateProgress(x, z);
@@ -818,12 +844,12 @@ function createWorldChunkStreamer({ mobile = false } = {}) {
       const pending = nearbyJobs(x, z).length;
       return { loaded, pending, percent: pending ? Math.round(loaded / (loaded + pending) * 100) : 100 };
     },
-    get progress() {
-      return { loaded, pending: jobs.filter((job) => !job.done).length };
-    },
+    unloadFar,
+    get loaded() { return loaded; },
+    get unloaded() { return unloadedTotal; },
+    get progress() { return { loaded, pending: jobs.filter((job) => !job.done).length, unloaded: unloadedTotal }; },
   };
 }
-
 
 function createTerrain(scene, heightAt, renderables, streamer) {
   const chunksPerAxis = 14;
@@ -930,10 +956,15 @@ function createTerrain(scene, heightAt, renderables, streamer) {
       terrain.receiveShadow = true;
       terrain.castShadow = false;
       terrain.userData.noCollider = true;
+      terrain.userData.chunkOwnsGeometry = true;
       terrain.name = `terrain-chunk-${cx}-${cz}`;
       registerChunkMesh(terrain, renderables, 6200);
       scene.add(terrain);
       chunks.push(terrain);
+      return terrain;
+    }, (mesh) => {
+      const index = chunks.indexOf(mesh);
+      if (index >= 0) chunks.splice(index, 1);
     });
   }
   return chunks;
@@ -1072,11 +1103,16 @@ function addShorelineChunks(scene, points, halfWidthAt, surfaceAt, sampledTerrai
     bank.castShadow = false;
     bank.frustumCulled = true;
     bank.userData.noCollider = true;
+    bank.userData.chunkOwnsGeometry = true;
     bank.geometry.computeBoundingSphere();
     scene.add(bank);
     meshes.push(bank);
+    return bank;
     };
-    if (streamer) streamer.enqueue(anchor.x, anchor.z, 'river', buildPart);
+    if (streamer) streamer.enqueue(anchor.x, anchor.z, 'river', buildPart, (mesh) => {
+      const index = meshes.indexOf(mesh);
+      if (index >= 0) meshes.splice(index, 1);
+    });
     else buildPart();
   }
 
@@ -2182,13 +2218,18 @@ function addRibbonChunks(scene, points, halfWidth, y, material, name, options = 
       mesh.frustumCulled = true;
       mesh.geometry.computeBoundingSphere();
       mesh.userData.noCollider = true;
+      mesh.userData.chunkOwnsGeometry = true;
       if (options.walkable) mesh.userData.walkable = true;
       if (options.receiveShadow) mesh.receiveShadow = true;
       if (options.renderOrder !== undefined) mesh.renderOrder = options.renderOrder;
       scene.add(mesh);
       meshes.push(mesh);
+      return mesh;
     };
-    if (streamer) streamer.enqueue(anchor.x, anchor.z, 'river', buildPart);
+    if (streamer) streamer.enqueue(anchor.x, anchor.z, 'river', buildPart, (mesh) => {
+      const index = meshes.indexOf(mesh);
+      if (index >= 0) meshes.splice(index, 1);
+    });
     else buildPart();
   }
   return meshes;
