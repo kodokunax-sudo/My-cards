@@ -2602,7 +2602,16 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   const rocks = createRocks(scene, heightAt, routePoints, rnd, renderables, [river.region, tributary.region]);
   const distanceLodStates = new Map();
   const lodBoundingSphere = new THREE.Sphere();
+  const lastLodCameraPosition = new THREE.Vector3(Infinity, Infinity, Infinity);
+  let lastLodUpdateAt = -Infinity;
+  let lastLodCameraFar = NaN;
   function updateChunkDistanceLod(cameraPosition, cameraFar = Infinity) {
+    const now = performance.now();
+    const moved = lastLodCameraPosition.distanceTo(cameraPosition);
+    if (now - lastLodUpdateAt < 100 && moved < 6 && cameraFar === lastLodCameraFar) return;
+    lastLodUpdateAt = now;
+    lastLodCameraPosition.copy(cameraPosition);
+    lastLodCameraFar = cameraFar;
     const groups = new Map();
     const presentGroups = new Set();
     for (const mesh of renderables) {
