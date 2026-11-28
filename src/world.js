@@ -1897,6 +1897,7 @@ function createRocks(scene, heightAt, routePoints, rnd, renderables, waterRegion
   const chunkSize = 640, ROCK_COUNT = 1500, ROCK_RESPAWN_MS = 5 * 60 * 1000;
   const generated = new Set(), meshes = [], chunkMeshes = new Map(), rocksByChunk = new Map();
   const rockById = new Map(), depleted = new Map();
+  let unloadTick = 0;
   const geometry = new THREE.IcosahedronGeometry(1, 1);
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, flatShading: true });
   const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion();
@@ -1973,7 +1974,34 @@ function createRocks(scene, heightAt, routePoints, rnd, renderables, waterRegion
     }
     return result;
   }
+  function unloadFar(x, z, maxDistance = 1840, maxUnloads = 2) {
+    let unloaded = 0;
+    for (const key of [...generated]) {
+      if (unloaded >= maxUnloads) break;
+      const [cx, cz] = key.split(',').map(Number);
+      const centerX = (cx + 0.5) * chunkSize;
+      const centerZ = (cz + 0.5) * chunkSize;
+      if (Math.hypot(centerX - x, centerZ - z) <= maxDistance) continue;
+
+      const mesh = chunkMeshes.get(key);
+      if (mesh) {
+        removeChunkMesh(mesh, renderables);
+        const index = meshes.indexOf(mesh);
+        if (index >= 0) meshes.splice(index, 1);
+      }
+      for (const rock of rocksByChunk.get(key) || []) {
+        rock.mesh = null;
+        rock.instanceId = -1;
+      }
+      chunkMeshes.delete(key);
+      generated.delete(key);
+      unloaded++;
+    }
+    return unloaded;
+  }
+
   function updateNear(x, z, maxBuilds = 1) {
+    if (++unloadTick >= 24) { unloadTick = 0; unloadFar(x, z, 1840, 2); }
     const cx = Math.floor(x / chunkSize), cz = Math.floor(z / chunkSize), candidates = [];
     for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
       const gx = cx + dx, gz = cz + dz, px = (gx + 0.5) * chunkSize, pz = (gz + 0.5) * chunkSize, d = Math.hypot(px - x, pz - z);
@@ -1998,7 +2026,8 @@ function createRocks(scene, heightAt, routePoints, rnd, renderables, waterRegion
     get boulders() { return Array.from(rockById.values()).filter(rock => rock.size > 1.25).length; },
     get stones() { return rockById.size; }, get count() { return rockById.size; },
     get activeCount() { return Array.from(rockById.values()).filter(rock => rock.active).length; },
-    meshes, updateNear, getInteractiveMeshes, remove: removeRock,
+    meshes, updateNear, unloadFar, getInteractiveMeshes, remove: removeRock,
+    get chunks() { return generated.size; },
     removeById(entry) {
       const id = typeof entry === 'object' && entry ? Number(entry.id) : Number(entry);
       if (!Number.isInteger(id) || id < 0) return false;
