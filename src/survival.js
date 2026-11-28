@@ -3068,7 +3068,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     animateHeldItem(dt);
     const attackHeld = mouseHeld || mobileAttackHeld;
     const holdingFood = hotbarSlots[selectedSlot]?.id === 'rawMeat';
-    if (attackHeld && !holdingFood && player.mode === 'walk' && !player.swimming) {
+    if (attackHeld && !holdingFood && !panelOpen && !moderatorOpen && player.mode === 'walk' && !player.swimming) {
       miningTargetCheckTimer -= dt;
       if (!activeGroundCell || miningTargetCheckTimer <= 0) {
         const aimedTarget = currentTarget();
