@@ -153,9 +153,19 @@ export function createOcclusionCuller(renderer, scene, camera) {
   }
 
   function clearOcclusionState() {
-    for (const candidate of candidates) {
-      candidate.occluded = false;
+    for (const candidate of candidates) candidate.occluded = false;
+  }
+
+  function discardPendingQueries() {
+    for (const candidate of pendingCandidates) {
+      if (candidate.query) {
+        try { gl.deleteQuery(candidate.query); } catch (error) { /* context may be lost */ }
+      }
+      candidate.query = null;
+      candidate.pending = false;
+      candidate.queryGeneration = -1;
     }
+    pendingCandidates.clear();
   }
 
   function ensureDepthTarget(height) {
@@ -298,6 +308,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
         available = gl.getQueryParameter(candidate.query, gl.QUERY_RESULT_AVAILABLE);
       } catch (error) {
         enabled = false;
+        discardPendingQueries();
         return;
       }
       if (!available) continue;
@@ -365,6 +376,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
           try { gl.endQuery(queryType); } catch (endError) { /* query was not active */ }
           gl.deleteQuery(query);
           enabled = false;
+          discardPendingQueries();
           break;
         }
 
@@ -446,12 +458,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
   function dispose() {
     if (disposed) return;
     restoreVisibility();
-    for (const candidate of pendingCandidates) {
-      if (candidate.query) gl.deleteQuery(candidate.query);
-      candidate.query = null;
-      candidate.pending = false;
-    }
-    pendingCandidates.clear();
+    discardPendingQueries();
     depthTarget?.dispose();
     proxy.geometry.dispose();
     proxyMaterial.dispose();
