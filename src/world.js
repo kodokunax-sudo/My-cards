@@ -1324,18 +1324,75 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
       flushInstanceBuffer(tree.crownMesh);
     }
   }
+  const fallingTrees = [];
+  function createFallingTree(tree) {
+    const variantIndex = (tree.pine ? 5 : 0) + tree.variant;
+    const root = new THREE.Group();
+    root.name = 'falling-tree-' + tree.id;
+    root.position.set(tree.x, tree.y, tree.z);
+    root.rotation.y = tree.rotation;
+    root.userData.noCollider = true;
+    const tilt = new THREE.Group();
+    root.add(tilt);
+    const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+    trunk.position.y = 4 * tree.scale;
+    trunk.scale.setScalar(tree.scale);
+    trunk.castShadow = true;
+    trunk.userData.noCollider = true;
+    tilt.add(trunk);
+    const isPine = tree.pine;
+    const crownY = isPine ? [9.4, 10.0, 10.6][tree.variant] : [8.0, 8.1, 7.8, 8.2, 8.0][tree.variant];
+    const width = isPine ? [1.16, 1.12, 1.04][tree.variant] : [1.25, 1.22, 1.34, 1.12, 1.28][tree.variant];
+    const height = isPine ? [1.08, 1.16, 1.24][tree.variant] : [1.12, 1.05, 0.82, 1.12, 1.18][tree.variant];
+    const crownMaterial = crownMaterials[variantIndex].clone();
+    crownMaterial.color.setHSL(
+      (isPine ? 0.315 : 0.295) + tree.hue * (isPine ? 0.022 : 0.035),
+      isPine ? 0.58 + tree.hue * 0.12 : 0.54 + tree.hue * 0.12,
+      (isPine ? 0.14 : 0.17) + tree.hue * (isPine ? 0.055 : 0.065)
+    );
+    const crown = new THREE.Mesh(crownGeometries[variantIndex], crownMaterial);
+    crown.position.set(0, crownY * tree.scale, 0);
+    crown.scale.set(tree.scale * width, tree.scale * height, tree.scale * width);
+    crown.castShadow = true;
+    crown.userData.noCollider = true;
+    tilt.add(crown);
+    scene.add(root);
+    fallingTrees.push({
+      root, tilt, crownMaterial,
+      direction: Math.random() < 0.5 ? -1 : 1,
+      age: 0, duration: 1.18, lifetime: 1.52,
+    });
+  }
+
+  function updateFallingTrees(dt) {
+    for (let i = fallingTrees.length - 1; i >= 0; i--) {
+      const tree = fallingTrees[i];
+      tree.age += dt;
+      const progress = THREE.MathUtils.clamp(tree.age / tree.duration, 0, 1);
+      const eased = progress * progress * (3 - 2 * progress);
+      tree.tilt.rotation.z = tree.direction * eased * 1.48;
+      tree.tilt.rotation.x = Math.sin(progress * Math.PI) * 0.035;
+      if (tree.age >= tree.lifetime) {
+        scene.remove(tree.root);
+        tree.crownMaterial.dispose();
+        fallingTrees.splice(i, 1);
+      }
+    }
+  }
+
   function restoreTree(tree) {
     if (!tree) return false;
     tree.removed = false; tree.respawnAt = 0; tree.health = undefined;
     depletedIds.delete(tree.id); damagedHealth.delete(tree.id);
     writeTreeInstances(tree); return true;
   }
-  function removeTree(tree, respawnAt = Date.now() + TREE_RESPAWN_MS) {
+  function removeTree(tree, respawnAt = Date.now() + TREE_RESPAWN_MS, animateFall = false) {
     if (!tree) return false;
     tree.respawnAt = Math.max(Date.now() + 1000, Number(respawnAt) || Date.now() + TREE_RESPAWN_MS);
     depletedIds.set(tree.id, tree.respawnAt);
     damagedHealth.delete(tree.id);
     if (tree.removed) return true;
+    if (animateFall) createFallingTree(tree);
     tree.removed = true; const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
     tree.trunkMesh?.setMatrixAt(tree.trunkInstanceId, zeroScale);
     tree.crownMesh?.setMatrixAt(tree.crownInstanceId, zeroScale);
@@ -1418,6 +1475,8 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     meshes: [],
     getInteractiveMeshes,
     trees,
+    update(dt) { updateFallingTrees(Math.max(0, Math.min(Number(dt) || 0, 0.1))); },
+    fell(tree) { return removeTree(tree, undefined, true); },
     updateNear,
     remove: removeTree,
     removeById(entry) {
