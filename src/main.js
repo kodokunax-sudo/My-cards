@@ -40,6 +40,8 @@ const renderer = new THREE.WebGLRenderer({
   stencil: false,
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarseDevice ? 0.48 : 0.9));
+// Accumulate GPU counters across the full frame, including occlusion and reflection passes.
+renderer.info.autoReset = false;
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
