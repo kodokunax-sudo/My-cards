@@ -63,6 +63,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   const reusableAnimalBuckets = [];
   const nearbyAnimalScratch = [];
   const ANIMAL_GRID_CELL = 40;
+  const ANIMAL_GRID_INTERVAL = 0.075;
+  let animalGridAccumulator = ANIMAL_GRID_INTERVAL;
   function rebuildAnimalGrid() {
     for (const bucket of animalGrid.values()) {
       bucket.length = 0;
@@ -910,7 +912,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     }
     let threat = null;
     let threatDistance = Infinity;
-    for (const candidate of animals) {
+    for (const candidate of getNearbyAnimals(animal.x, animal.z, 32)) {
       if (candidate.dead || candidate.kind !== 'wolf') continue;
       const distance = Math.hypot(candidate.x - animal.x, candidate.z - animal.z);
       if (distance < threatDistance) {
@@ -1084,7 +1086,11 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const playerX = camera.position.x;
     const playerZ = camera.position.z;
     updateDeathParticleSystems(dt);
-    rebuildAnimalGrid();
+    animalGridAccumulator += dt;
+    if (animalGridAccumulator >= ANIMAL_GRID_INTERVAL) {
+      rebuildAnimalGrid();
+      animalGridAccumulator %= ANIMAL_GRID_INTERVAL;
+    }
     animalUpdateSnapshot.length = animals.length;
     for (let i = 0; i < animals.length; i++) animalUpdateSnapshot[i] = animals[i];
 
