@@ -783,7 +783,7 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
     job.done = true;
     try {
       job.object = job.build() || null;
-      loaded++;
+      if (job.object) loaded++;
     } catch (error) {
       job.object = null;
       console.error('[World streaming] Chunk failed:', job.type, job.x, job.z, error);
