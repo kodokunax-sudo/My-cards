@@ -1792,6 +1792,13 @@ body.in-game #survival-toggle {display:inline-flex}
   color: #ff5968;
   text-shadow: 0 0 9px rgba(255, 65, 85, 0.46);
 }
+.health-hearts .half {
+  color: transparent;
+  background: linear-gradient(90deg, #ff5968 50%, rgba(235, 218, 216, 0.40) 50%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  text-shadow: none;
+}
 .health-hearts .empty {
   color: rgba(235, 218, 216, 0.40);
   text-shadow: none;
