@@ -424,6 +424,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       knockbackVelocityX: 0,
       knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
+      airborne: false,
       animationAccumulator: 0,
       aiAccumulator: 0,
     });
@@ -619,6 +620,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     animal.knockbackVelocityX = (awayX / awayLength) * 12.5;
     animal.knockbackVelocityY = animal.kind === 'bird' ? 8.0 : 9.2;
     animal.knockbackVelocityZ = (awayZ / awayLength) * 12.5;
+    animal.airborne = true;
 
     if (animal.hp > 0) {
       return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
@@ -1101,15 +1103,13 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
       animal.hitStunTimer = Math.max(0, animal.hitStunTimer - dt);
       animal.hurtTimer = animal.hitStunTimer;
-      const launchGroundY = world.heightAt(animal.x, animal.z);
-      const isStillAirborne = Number.isFinite(launchGroundY) &&
-        (animal.knockbackVelocityY > 0 || animal.y > launchGroundY + 0.035);
+      const isAirborne = animal.airborne === true;
       const distanceToPlayer = Math.hypot(animal.x - playerX, animal.z - playerZ);
       let animalDt = dt;
 
       // Keep reactions, knockback and nearby wildlife at full frame rate.
       // Distant idle wildlife runs its decision/movement logic at 30Hz or 9Hz.
-      if (animal.hitStunTimer <= 0 && !isStillAirborne && animal.panicTimer <= 0) {
+      if (animal.hitStunTimer <= 0 && !isAirborne && animal.panicTimer <= 0) {
         const aiInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : 0.11;
         if (aiInterval > 0) {
           animal.aiAccumulator += dt;
@@ -1119,7 +1119,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       }
       animal.aiAccumulator = 0;
 
-      if (animal.hitStunTimer > 0 || isStillAirborne) {
+      if (animal.hitStunTimer > 0 || isAirborne) {
+        const launchGroundY = world.heightAt(animal.x, animal.z);
         const nextX = animal.x + animal.knockbackVelocityX * dt;
         const nextZ = animal.z + animal.knockbackVelocityZ * dt;
         const groundY = world.heightAt(nextX, nextZ);
@@ -1142,6 +1143,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
           if (airborneY <= groundY && animal.knockbackVelocityY < 0) {
             animal.y = groundY;
             animal.knockbackVelocityY = 0;
+            animal.airborne = false;
           }
           animal.root.position.set(animal.x, animal.y, animal.z);
           if (animal.hitStunTimer > 0) {
@@ -1151,6 +1153,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
           animal.knockbackVelocityX = 0;
           animal.knockbackVelocityY = 0;
           animal.knockbackVelocityZ = 0;
+          animal.airborne = false;
           if (Number.isFinite(groundY)) animal.y = groundY;
         }
         const drag = Math.exp(-4.2 * dt);
