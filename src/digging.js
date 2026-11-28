@@ -322,6 +322,12 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
     }
     const [px, pz] = patchKey(cell.ix, cell.iz).split(',').map(Number);
     rebuildPatch(px, pz);
+    const localX = cell.ix - px * CHUNK_CELLS;
+    const localZ = cell.iz - pz * CHUNK_CELLS;
+    if (localX === 0) rebuildPatch(px - 1, pz);
+    if (localX === CHUNK_CELLS - 1) rebuildPatch(px + 1, pz);
+    if (localZ === 0) rebuildPatch(px, pz - 1);
+    if (localZ === CHUNK_CELLS - 1) rebuildPatch(px, pz + 1);
     clearCrack();
     return { depth: nextDepth, maxDepth: MAX_DEPTH, x: centerX, z: centerZ };
   }
