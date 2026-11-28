@@ -955,6 +955,11 @@ function createTerrain(scene, heightAt, renderables, streamer) {
     geometry.setIndex(normalIndices);
     geometry.computeVertexNormals();
     geometry.setIndex(indices);
+
+    const centerX = originX + chunkSize * 0.5;
+    const centerZ = originZ + chunkSize * 0.5;
+    // Translate regular BufferAttributes before packing them into an interleaved VBO.
+    geometry.translate(-centerX, 0, -centerZ);
     interleaveStaticGeometryVBO(geometry);
 
     const lowGeometry = new THREE.BufferGeometry();
@@ -963,9 +968,6 @@ function createTerrain(scene, heightAt, renderables, streamer) {
     }
     lowGeometry.setIndex(lowIndices);
 
-    const centerX = originX + chunkSize * 0.5;
-    const centerZ = originZ + chunkSize * 0.5;
-    geometry.translate(-centerX, 0, -centerZ);
     lowGeometry.computeBoundingSphere();
     geometry.computeBoundingSphere();
     return { geometry, lowGeometry, centerX, centerZ, cx, cz };
