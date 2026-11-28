@@ -349,10 +349,38 @@ function createPlayerAvatar(scene) {
   leftArm.shoulder.traverse((object) => object.layers.set(0));
   rightArm.shoulder.traverse((object) => object.layers.set(0));
 
+  const damageMaterialStates = [];
+  const trackedDamageMaterials = new Set();
+  root.traverse((object) => {
+    if (!object.isMesh) return;
+    const list = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of list) {
+      if (!material?.emissive || trackedDamageMaterials.has(material)) continue;
+      trackedDamageMaterials.add(material);
+      damageMaterialStates.push({
+        material,
+        emissive: material.emissive.clone(),
+        intensity: material.emissiveIntensity,
+      });
+    }
+  });
+
+  function setDamageFlash(enabled) {
+    for (const entry of damageMaterialStates) {
+      if (enabled) {
+        entry.material.emissive.setHex(0x8f1018);
+        entry.material.emissiveIntensity = 0.9;
+      } else {
+        entry.material.emissive.copy(entry.emissive);
+        entry.material.emissiveIntensity = entry.intensity;
+      }
+    }
+  }
+
   root.visible = true;
   hitbox.visible = false;
   scene.add(root, hitbox);
-  return { root, hitbox, animate };
+  return { root, hitbox, animate, setDamageFlash };
 }
 export function createPlayer(camera, domElement, physics, worldInfo, onModeChange, scene) {
   const controls = new PointerLockControls(camera, domElement);
@@ -387,6 +415,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
   let pointerLocked = false;
   let drownedEvent = false;
   let hurtAnimationTimer = 0;
+  let hurtTintTimer = 0;
+  const knockbackVelocity = new THREE.Vector3();
   let jumpedThisAir = false;
   let criticalHitWindow = 0;
 
@@ -551,6 +581,9 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     oxygen = MAX_OXYGEN;
     feetY = spawnFloor;
     velocity.set(0, 0, 0);
+    knockbackVelocity.set(0, 0, 0);
+    hurtTintTimer = 0;
+    avatar.setDamageFlash(false);
     jumpQueued = 0;
     camera.position.set(spawn.x, spawnFloor + EYE_HEIGHT, spawn.z);
     camera.lookAt(
@@ -803,6 +836,8 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
 
   function update(dt) {
     hurtAnimationTimer = Math.max(0, hurtAnimationTimer - dt);
+    hurtTintTimer = Math.max(0, hurtTintTimer - dt);
+    if (hurtTintTimer <= 0) avatar.setDamageFlash(false);
     if (mode === 'cinematic') {
       updateCinematic(dt);
       clearWaterState();
@@ -903,18 +938,26 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     velocity.x += (desiredX - velocity.x) * blend;
     velocity.z += (desiredZ - velocity.z) * blend;
 
-    const moveX = velocity.x * dt;
-    const moveZ = velocity.z * dt;
+    const moveX = (velocity.x + knockbackVelocity.x) * dt;
+    const moveZ = (velocity.z + knockbackVelocity.z) * dt;
     const moveDistance = Math.hypot(moveX, moveZ);
     const substeps = Math.max(1, Math.ceil(moveDistance / (BODY_RADIUS * 0.45)));
     for (let i = 0; i < substeps; i++) {
       if (!tryGroundMove(moveX / substeps, moveZ / substeps)) {
         const movedX = tryGroundMove(moveX / substeps, 0);
         const movedZ = tryGroundMove(0, moveZ / substeps);
-        if (!movedX) velocity.x = 0;
-        if (!movedZ) velocity.z = 0;
+        if (!movedX) {
+          velocity.x = 0;
+          knockbackVelocity.x = 0;
+        }
+        if (!movedZ) {
+          velocity.z = 0;
+          knockbackVelocity.z = 0;
+        }
       }
     }
+    knockbackVelocity.multiplyScalar(Math.exp(-5.2 * dt));
+    if (knockbackVelocity.lengthSq() < 0.015) knockbackVelocity.set(0, 0, 0);
 
     if (jumpQueued > 0) {
       jumpQueued = Math.max(0, jumpQueued - dt);
@@ -1017,6 +1060,28 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     },
     triggerHurtAnimation() {
       hurtAnimationTimer = HURT_ANIMATION_DURATION;
+      hurtTintTimer = 0.34;
+      avatar.setDamageFlash(true);
+    },
+    applyKnockback(sourceX, sourceZ, strength = 7.8, lift = 3.0) {
+      let dx = camera.position.x - Number(sourceX);
+      let dz = camera.position.z - Number(sourceZ);
+      if (!Number.isFinite(dx) || !Number.isFinite(dz) || Math.hypot(dx, dz) < 0.001) {
+        camera.getWorldDirection(forward);
+        dx = -forward.x;
+        dz = -forward.z;
+      }
+      const length = Math.hypot(dx, dz) || 1;
+      const impulse = THREE.MathUtils.clamp(Number(strength) || 7.8, 0, 14);
+      knockbackVelocity.x += (dx / length) * impulse;
+      knockbackVelocity.z += (dz / length) * impulse;
+      knockbackVelocity.clampLength(0, 14);
+      if (mode !== 'fly' && !swimming) {
+        grounded = false;
+        velocity.y = Math.max(velocity.y, THREE.MathUtils.clamp(Number(lift) || 3.0, 0, 6));
+        jumpedThisAir = false;
+        criticalHitWindow = 0;
+      }
     },
     get activeWater() { return activeWater; },
     get flySpeedMultiplier() {
