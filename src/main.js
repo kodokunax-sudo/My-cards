@@ -17,6 +17,7 @@ import { createWorld } from './world.js';
 import { createOcclusionCuller } from './occlusion.js';
 import { createSurvival, SAVE_KEY } from './survival.js';
 import { createWildlife } from './animals.js';
+import { createPerformanceMonitor } from './performance.js';
 
 
 window.__titanBootStatus?.('Подготавливаем графику и игровые модули...');
@@ -67,6 +68,8 @@ const world = await createWorld(
   { mobile: isCoarseDevice }
 );
 const occlusionCuller = createOcclusionCuller(renderer, scene, camera);
+const performanceMonitor = createPerformanceMonitor(renderer, scene, () => world.chunkStats);
+world.renderables.occlusionCuller = occlusionCuller;
 const hud = createHud();
 const audio = createAmbience();
 const physics = createPhysicsWorld(scene, world);
@@ -559,6 +562,10 @@ canvas.addEventListener('click', (e) => {
   }
 });
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'F3') {
+    e.preventDefault();
+    performanceMonitor.toggle();
+  }
   if (e.code === 'KeyM') {
     const on = audio.toggle();
     touch?.setSoundState(on);
@@ -608,30 +615,36 @@ document.addEventListener('fullscreenchange', resize);
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
-  const realDt = Math.max(0, Math.min((now - lastFrameTime) / 1000, 6 * 60 * 60));
+  const frameMs = Math.max(0, now - lastFrameTime);
+  const frameStart = now;
+  const realDt = Math.max(0, Math.min(frameMs / 1000, 6 * 60 * 60));
   lastFrameTime = now;
   const dt = Math.min(realDt, 0.05);
+  renderer.info?.reset?.();
 
   if (paused) {
     try {
-      if (composer) composer.render();
-      else renderer.render(scene, camera);
+      performanceMonitor.measure('render', () => {
+        if (composer) composer.render();
+        else renderer.render(scene, camera);
+      });
     } finally {
       occlusionCuller.restore();
+      performanceMonitor.endFrame(frameMs, performance.now() - frameStart);
     }
     return;
   }
 
   elapsed += realDt;
-  player.update(dt);
-  wildlife.update(dt);
+  performanceMonitor.measure('player', () => player.update(dt));
+  performanceMonitor.measure('wildlife', () => wildlife.update(dt));
   const backgroundCatchup = Math.max(0, realDt - dt);
   if (backgroundCatchup > 0) {
     player.advanceBackground?.(backgroundCatchup);
     wildlife.advanceBackground?.(backgroundCatchup);
     survival.advanceBackground?.(backgroundCatchup);
   }
-  survival.update(dt);
+  performanceMonitor.measure('survival', () => survival.update(dt));
   saveAccumulator += realDt;
   if (saveAccumulator >= 8) {
     saveAccumulator %= 8;
@@ -670,12 +683,14 @@ function animate() {
     hud.toast('Наступила ночь. До рассвета 10 минут.');
   }
   previousDayPhase = dayPhase;
-  sky.update(elapsed, camera, nightProgress, dayPhase);
-  env.setTimeOfDay(nightProgress, dayPhase);
+  performanceMonitor.measure('environment', () => {
+    sky.update(elapsed, camera, nightProgress, dayPhase);
+    env.setTimeOfDay(nightProgress, dayPhase);
+  });
   if (env.update(elapsed, renderer.getPixelRatio(), camera.position)) {
     renderer.shadowMap.needsUpdate = true;
   }
-  const streamProgress = world.update(elapsed, camera.position);
+  const streamProgress = performanceMonitor.measure('world', () => world.update(elapsed, camera.position));
   const worldLoading = document.getElementById('world-loading');
   if (worldLoading && streamProgress) {
     if (streamProgress.pending > 0) {
@@ -697,19 +712,24 @@ function animate() {
   }
   const fountainRegion = world.getWaterRegionAt(camera.position.x, camera.position.z);
   const beneathFountainSurface = fountainRegion?.id === 'fountain' && player.underwater;
-  water.update(elapsed, dt, renderer.getPixelRatio(), beneathFountainSurface);
-  hud.update(camera, player);
+  performanceMonitor.measure('water', () => water.update(elapsed, dt, renderer.getPixelRatio(), beneathFountainSurface));
+  performanceMonitor.measure('hud', () => hud.update(camera, player));
   audio.setDistance(Math.hypot(camera.position.x, camera.position.z));
   sampleQuality();
 
   try {
-    if (started) occlusionCuller.update(quality);
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+    performanceMonitor.measure('occlusion', () => {
+      if (started) occlusionCuller.update(quality);
+    });
+    performanceMonitor.measure('render', () => {
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
+    });
   } finally {
     // Reflection rendering has already completed above. Restore the chunks
     // immediately after the main camera so other camera passes see the world.
     occlusionCuller.restore();
+    performanceMonitor.endFrame(frameMs, performance.now() - frameStart);
   }
 
 }
@@ -719,5 +739,5 @@ startBtn.textContent = touch ? 'Начать прогулку' : 'Войти в 
 // для отладки из консоли
 window.__scene = {
   scene, camera, renderer, fountain, water, world, player, physics,
-  occlusionCuller, survival, wildlife, FOUNTAIN_HEIGHT,
+  occlusionCuller, performanceMonitor, survival, wildlife, FOUNTAIN_HEIGHT,
 };
