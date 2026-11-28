@@ -58,6 +58,43 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
   const animals = [];
   const deathParticleSystems = [];
+  const animalGrid = new Map();
+  const reusableAnimalBuckets = [];
+  const nearbyAnimalScratch = [];
+  const ANIMAL_GRID_CELL = 40;
+  function rebuildAnimalGrid() {
+    for (const bucket of animalGrid.values()) {
+      bucket.length = 0;
+      reusableAnimalBuckets.push(bucket);
+    }
+    animalGrid.clear();
+    for (const animal of animals) {
+      if (animal.dead) continue;
+      const cx = Math.floor(animal.x / ANIMAL_GRID_CELL);
+      const cz = Math.floor(animal.z / ANIMAL_GRID_CELL);
+      const key = cx + ',' + cz;
+      let bucket = animalGrid.get(key);
+      if (!bucket) {
+        bucket = reusableAnimalBuckets.pop() || [];
+        animalGrid.set(key, bucket);
+      }
+      bucket.push(animal);
+    }
+  }
+  function getNearbyAnimals(x, z, radius) {
+    nearbyAnimalScratch.length = 0;
+    const minX = Math.floor((x - radius) / ANIMAL_GRID_CELL);
+    const maxX = Math.floor((x + radius) / ANIMAL_GRID_CELL);
+    const minZ = Math.floor((z - radius) / ANIMAL_GRID_CELL);
+    const maxZ = Math.floor((z + radius) / ANIMAL_GRID_CELL);
+    for (let cx = minX; cx <= maxX; cx++) {
+      for (let cz = minZ; cz <= maxZ; cz++) {
+        const bucket = animalGrid.get(cx + ',' + cz);
+        if (bucket) nearbyAnimalScratch.push(...bucket);
+      }
+    }
+    return nearbyAnimalScratch;
+  }
   let nextId = 1;
   let populationTimer = 0;
   let health = MAX_HEALTH;
@@ -386,6 +423,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       knockbackVelocityX: 0,
       knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
+      animationAccumulator: 0,
     });
     const animal = animals[animals.length - 1];
     animal.root.traverse((object) => {
@@ -627,7 +665,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   function closestPrey(wolf, maxDistance = 260) {
     let best = null;
     let bestDistance = maxDistance;
-    for (const animal of animals) {
+    for (const animal of getNearbyAnimals(wolf.x, wolf.z, maxDistance)) {
       if (animal.dead || (animal.kind !== 'hare' && animal.kind !== 'bird' && animal.kind !== 'sheep')) continue;
       // A wolf cannot catch a bird that is already safely airborne.
       if (animal.kind === 'bird' && animal.y - wolf.y > 1.25) continue;
@@ -641,8 +679,14 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   }
 
   function animateModel(animal, dt, moving, speed) {
+    animal.animationAccumulator = (animal.animationAccumulator || 0) + dt;
+    const distanceToPlayer = Math.hypot(animal.x - camera.position.x, animal.z - camera.position.z);
+    const animationInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : 0.11;
+    if (animationInterval > 0 && animal.animationAccumulator < animationInterval) return;
+    const animationDt = animal.animationAccumulator;
+    animal.animationAccumulator = 0;
     const activeMotion = moving ? 1 : 0;
-    animal.phase += dt * (moving ? 6.5 + speed * 1.15 : 1.25);
+    animal.phase += animationDt * (moving ? 6.5 + speed * 1.15 : 1.25);
 
     const gaitSpeed = moving ? Math.min(0.86, 0.18 + speed * 0.11) : 0;
     const fourLegPhases = [0, Math.PI, Math.PI, 0];
@@ -781,7 +825,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
   function updateBird(animal, dt, playerX, playerZ) {
     let danger = null;
     let dangerDistance = 30;
-    for (const candidate of animals) {
+    for (const candidate of getNearbyAnimals(animal.x, animal.z, 32)) {
       if (candidate.dead || candidate.kind !== 'wolf') continue;
       const distance = Math.hypot(candidate.x - animal.x, candidate.z - animal.z);
       if (distance < dangerDistance) {
@@ -1036,6 +1080,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const playerX = camera.position.x;
     const playerZ = camera.position.z;
     updateDeathParticleSystems(dt);
+    rebuildAnimalGrid();
 
     for (const animal of [...animals]) {
       if (animal.dead) {
