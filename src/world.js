@@ -1356,9 +1356,52 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
         crowns.userData.noCollider = true; crowns.castShadow = true; crowns.receiveShadow = true;
         crowns.name = `forest-crowns-${key}-${variant}`;
         crowns.userData.treeInstances = group;
+        crowns.userData.distanceLodGroup = `forest-${key}`;
+        crowns.userData.distanceLodLevel = 0;
+        crowns.userData.distanceLodSwitch = 1550;
+        crowns.userData.distanceLodCenterX = (cx + 0.5) * chunkSize;
+        crowns.userData.distanceLodCenterZ = (cz + 0.5) * chunkSize;
         registerChunkMesh(crowns, renderables, 2800, true);
         scene.add(crowns); bucket.interactiveMeshes.push(crowns);
       }
+
+      const lowCrowns = new THREE.InstancedMesh(crownGeometries[4], crownMaterials[4], bucket.trees.length);
+      configureDynamicInstanceBuffer(lowCrowns);
+      lowCrowns.userData.noCollider = true;
+      lowCrowns.userData.treeInstances = bucket.trees;
+      lowCrowns.name = `forest-crowns-low-${key}`;
+      lowCrowns.userData.distanceLodGroup = `forest-${key}`;
+      lowCrowns.userData.distanceLodLevel = 1;
+      lowCrowns.userData.distanceLodSwitch = 1550;
+      lowCrowns.userData.distanceLodCenterX = (cx + 0.5) * chunkSize;
+      lowCrowns.userData.distanceLodCenterZ = (cz + 0.5) * chunkSize;
+      for (let i = 0; i < bucket.trees.length; i++) {
+        const tree = bucket.trees[i];
+        const crownY = tree.pine ? [9.4, 10.0, 10.6][tree.variant] : [8.0, 8.1, 7.8, 8.2, 8.0][tree.variant];
+        const width = tree.pine ? [1.16, 1.12, 1.04][tree.variant] : [1.25, 1.22, 1.34, 1.12, 1.28][tree.variant];
+        const height = tree.pine ? [1.08, 1.16, 1.24][tree.variant] : [1.12, 1.05, 0.82, 1.12, 1.18][tree.variant];
+        quaternion.setFromAxisAngle(up, tree.rotation);
+        position.set(tree.x, tree.y + crownY * tree.scale, tree.z);
+        scale.set(tree.scale * width, tree.scale * height, tree.scale * width);
+        if (tree.removed) matrix.makeScale(0, 0, 0); else matrix.compose(position, quaternion, scale);
+        lowCrowns.setMatrixAt(i, matrix);
+        const baseHue = tree.pine ? 0.315 : 0.295;
+        lowCrowns.setColorAt(i, new THREE.Color().setHSL(
+          baseHue + tree.hue * (tree.pine ? 0.022 : 0.035),
+          tree.pine ? 0.58 + tree.hue * 0.12 : 0.54 + tree.hue * 0.12,
+          (tree.pine ? 0.14 : 0.17) + tree.hue * (tree.pine ? 0.055 : 0.065)
+        ));
+        tree.crownLodMesh = lowCrowns;
+        tree.crownLodInstanceId = i;
+      }
+      lowCrowns.instanceMatrix.needsUpdate = true;
+      if (lowCrowns.instanceColor) lowCrowns.instanceColor.needsUpdate = true;
+      lowCrowns.castShadow = false;
+      lowCrowns.receiveShadow = false;
+      registerChunkMesh(lowCrowns, renderables, 2800, true);
+      scene.add(lowCrowns);
+      bucket.interactiveMeshes.push(lowCrowns);
+
       chunks.set(key, bucket);
       return true;
     }).catch((error) => {
@@ -1416,6 +1459,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     position.set(tree.x, tree.y + crownY * tree.scale, tree.z);
     scale.set(tree.scale * width, tree.scale * height, tree.scale * width); matrix.compose(position, quaternion, scale);
     tree.crownMesh?.setMatrixAt(tree.crownInstanceId, matrix);
+    tree.crownLodMesh?.setMatrixAt(tree.crownLodInstanceId, matrix);
     if (tree.trunkMesh) {
       queueInstanceBufferRange(tree.trunkMesh, tree.trunkInstanceId);
       flushInstanceBuffer(tree.trunkMesh);
@@ -1423,6 +1467,10 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     if (tree.crownMesh) {
       queueInstanceBufferRange(tree.crownMesh, tree.crownInstanceId);
       flushInstanceBuffer(tree.crownMesh);
+    }
+    if (tree.crownLodMesh) {
+      queueInstanceBufferRange(tree.crownLodMesh, tree.crownLodInstanceId);
+      flushInstanceBuffer(tree.crownLodMesh);
     }
   }
   const fallingTrees = [];
@@ -1497,6 +1545,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     tree.removed = true; const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
     tree.trunkMesh?.setMatrixAt(tree.trunkInstanceId, zeroScale);
     tree.crownMesh?.setMatrixAt(tree.crownInstanceId, zeroScale);
+    tree.crownLodMesh?.setMatrixAt(tree.crownLodInstanceId, zeroScale);
     if (tree.trunkMesh) {
       queueInstanceBufferRange(tree.trunkMesh, tree.trunkInstanceId);
       flushInstanceBuffer(tree.trunkMesh);
@@ -1504,6 +1553,10 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     if (tree.crownMesh) {
       queueInstanceBufferRange(tree.crownMesh, tree.crownInstanceId);
       flushInstanceBuffer(tree.crownMesh);
+    }
+    if (tree.crownLodMesh) {
+      queueInstanceBufferRange(tree.crownLodMesh, tree.crownLodInstanceId);
+      flushInstanceBuffer(tree.crownLodMesh);
     }
     return true;
   }
@@ -1533,6 +1586,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
         treeById.delete(tree.id);
         tree.trunkMesh = null;
         tree.crownMesh = null;
+        tree.crownLodMesh = null;
         const cellX = Math.floor(tree.x / collisionCellSize);
         const cellZ = Math.floor(tree.z / collisionCellSize);
         const cellKey = `${cellX},${cellZ}`;
