@@ -53,6 +53,64 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
   let mapOriginZ = 0;
   let terrainMaterial = null;
   const patchMeshes = new Map();
+  const debris = [];
+  const debrisGeometry = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+  const debrisMaterial = new THREE.MeshStandardMaterial({
+    color: 0x806044,
+    roughness: 1,
+    metalness: 0,
+  });
+
+  function spawnDebris(x, y, z) {
+    // A small pooled lifetime keeps the break effect lightweight on phones.
+    while (debris.length > 42) {
+      const oldest = debris.shift();
+      scene.remove(oldest.mesh);
+    }
+    for (let i = 0; i < 7; i++) {
+      const mesh = new THREE.Mesh(debrisGeometry, debrisMaterial);
+      mesh.position.set(
+        x + (Math.random() - 0.5) * CELL_SIZE * 0.52,
+        y + Math.random() * 0.32,
+        z + (Math.random() - 0.5) * CELL_SIZE * 0.52
+      );
+      const size = 0.55 + Math.random() * 0.8;
+      mesh.scale.setScalar(size);
+      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      scene.add(mesh);
+      debris.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 2.8,
+        vy: 2.2 + Math.random() * 2.5,
+        vz: (Math.random() - 0.5) * 2.8,
+        spinX: (Math.random() - 0.5) * 10,
+        spinY: (Math.random() - 0.5) * 10,
+        spinZ: (Math.random() - 0.5) * 10,
+        life: 0.62,
+      });
+    }
+  }
+
+  function updateDebris(dt) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const particle = debris[i];
+      const mesh = particle.mesh;
+      particle.life -= dt;
+      particle.vy -= 9.8 * dt;
+      mesh.position.x += particle.vx * dt;
+      mesh.position.y += particle.vy * dt;
+      mesh.position.z += particle.vz * dt;
+      mesh.rotation.x += particle.spinX * dt;
+      mesh.rotation.y += particle.spinY * dt;
+      mesh.rotation.z += particle.spinZ * dt;
+      if (particle.life <= 0) {
+        scene.remove(mesh);
+        debris.splice(i, 1);
+      }
+    }
+  }
   const crackMaterial = new THREE.LineBasicMaterial({
     color: 0x29251e,
     transparent: true,
@@ -316,6 +374,11 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
     if (!canDigAt(centerX, centerZ)) return null;
 
     const nextDepth = currentDepth + 1;
+    spawnDebris(
+      centerX,
+      (baseHeightAt(centerX, centerZ) ?? cell.y) - currentDepth * BLOCK_HEIGHT + 0.18,
+      centerZ
+    );
     depths.set(cellKey(cell.ix, cell.iz), nextDepth);
     const mapOffset = mapPixelIndex(cell.ix, cell.iz);
     if (mapOffset >= 0) {
@@ -370,6 +433,7 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
 
   return {
     cellAt,
+    update: updateDebris,
     syncMapCenter,
     setTerrainMaterial,
     depthAt(x, z) {
