@@ -303,6 +303,18 @@ function createTerrainMaterial() {
     roughness: 0.98,
     metalness: 0,
   });
+  let terrainShader = null;
+  let pendingDigMap = {
+    texture: null, originX: 0, originZ: 0, size: 256, cellSize: 1.8,
+  };
+  material.userData.setDigMap = (texture, originX, originZ, size, cellSize) => {
+    pendingDigMap = { texture, originX, originZ, size, cellSize };
+    if (!terrainShader) return;
+    terrainShader.uniforms.uDigMap.value = texture;
+    terrainShader.uniforms.uDigMapOrigin.value.set(originX, originZ);
+    terrainShader.uniforms.uDigMapSize.value = size;
+    terrainShader.uniforms.uDigCellSize.value = cellSize;
+  };
 
   // Small tileable grass/soil textures are generated locally so the scene
   // needs no external image downloads. World-space UVs keep scale consistent.
@@ -445,6 +457,13 @@ function createTerrainMaterial() {
   `;
 
   material.onBeforeCompile = (shader) => {
+    terrainShader = shader;
+    shader.uniforms.uDigMap = { value: pendingDigMap.texture };
+    shader.uniforms.uDigMapOrigin = {
+      value: new THREE.Vector2(pendingDigMap.originX, pendingDigMap.originZ),
+    };
+    shader.uniforms.uDigMapSize = { value: pendingDigMap.size };
+    shader.uniforms.uDigCellSize = { value: pendingDigMap.cellSize };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec3 vTerrainWorld;
@@ -459,9 +478,22 @@ function createTerrainMaterial() {
       .replace('#include <common>', `#include <common>
         varying vec3 vTerrainWorld;
         varying vec3 vTerrainNormal;
+        uniform sampler2D uDigMap;
+        uniform vec2 uDigMapOrigin;
+        uniform float uDigMapSize;
+        uniform float uDigCellSize;
         ${noiseGLSL}
       `)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 digCell = floor(vTerrainWorld.xz / uDigCellSize);
+          vec2 digPixel = digCell - uDigMapOrigin;
+          if (digPixel.x >= 0.0 && digPixel.y >= 0.0 &&
+              digPixel.x < uDigMapSize && digPixel.y < uDigMapSize) {
+            vec2 digUv = (digPixel + vec2(0.5)) / uDigMapSize;
+            if (texture2D(uDigMap, digUv).r > 0.0) discard;
+          }
+        }
         {
           vec2 p = vTerrainWorld.xz;
           float macroNoise = terrainNoise(p * 0.018);
@@ -2212,6 +2244,9 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   groundCover.updateNear(-1600, 900, initialChunkBuilds);
   rocks.updateNear(-1600, 900, initialChunkBuilds);
   onProgress('Ближайшая область готова.');
+  const terrainMaterial = terrain.find((mesh) => mesh?.material)?.material || null;
+  digging.setTerrainMaterial(terrainMaterial);
+  digging.syncMapCenter(-1600, 900);
 
   return {
     house: house.house,
@@ -2232,6 +2267,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     canDigAt,
     digging,
     update(time, playerPosition = { x: -1600, z: 900 }) {
+      digging.syncMapCenter(playerPosition.x, playerPosition.z);
       river.waterMaterial.userData.setTime(time);
       tributary.waterMaterial.userData.setTime(time);
       streamTick++;
