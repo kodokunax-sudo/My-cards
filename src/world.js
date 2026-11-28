@@ -991,7 +991,7 @@ function createTerrain(scene, heightAt, renderables, streamer) {
     streamer.enqueue(originX + chunkSize * 0.5, originZ + chunkSize * 0.5, 'terrain', () => {
       const data = createTerrainGeometries(cx, cz, originX, originZ);
       if (!data) return null;
-      const lod = new THREE.LOD();
+      const lod = new THREE.Group();
       lod.name = `terrain-lod-${cx}-${cz}`;
       lod.position.set(data.centerX, 0, data.centerZ);
       lod.userData.chunkType = 'terrain';
@@ -1001,7 +1001,11 @@ function createTerrain(scene, heightAt, renderables, streamer) {
       detailed.castShadow = false;
       detailed.userData.noCollider = true;
       detailed.userData.chunkOwnsGeometry = true;
-      detailed.userData.nativeLod = true;
+      detailed.userData.distanceLodGroup = `terrain-${cx}-${cz}`;
+      detailed.userData.distanceLodLevel = 0;
+      detailed.userData.distanceLodSwitch = 1650;
+      detailed.userData.distanceLodCenterX = data.centerX;
+      detailed.userData.distanceLodCenterZ = data.centerZ;
       detailed.name = `terrain-high-${cx}-${cz}`;
       registerChunkMesh(detailed, renderables, 6200);
 
@@ -1010,12 +1014,15 @@ function createTerrain(scene, heightAt, renderables, streamer) {
       distant.castShadow = false;
       distant.userData.noCollider = true;
       distant.userData.chunkOwnsGeometry = true;
-      distant.userData.nativeLod = true;
+      distant.userData.distanceLodGroup = `terrain-${cx}-${cz}`;
+      distant.userData.distanceLodLevel = 1;
+      distant.userData.distanceLodSwitch = 1650;
+      distant.userData.distanceLodCenterX = data.centerX;
+      distant.userData.distanceLodCenterZ = data.centerZ;
       distant.name = `terrain-low-${cx}-${cz}`;
       registerChunkMesh(distant, renderables, 6200);
 
-      lod.addLevel(detailed, 0);
-      lod.addLevel(distant, 1650, 0.12);
+      lod.add(detailed, distant);
       scene.add(lod);
       chunks.push(lod);
       return lod;
@@ -2581,7 +2588,6 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     const presentGroups = new Set();
     for (const mesh of renderables) {
       const data = mesh.userData || {};
-      if (data.nativeLod) continue;
       if (data.distanceLodGroup) {
         let group = groups.get(data.distanceLodGroup);
         if (!group) { group = []; groups.set(data.distanceLodGroup, group); }
@@ -2662,7 +2668,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   groundCover.updateNear(-1600, 900, initialChunkBuilds);
   rocks.updateNear(-1600, 900, initialChunkBuilds);
   onProgress('Ближайшая область готова.');
-  const terrainMaterial = terrain[0]?.levels?.[0]?.object?.material || terrain.find((mesh) => mesh?.material)?.material || null;
+  const terrainMaterial = terrain[0]?.children?.[0]?.material || terrain.find((mesh) => mesh?.material)?.material || null;
   digging.setTerrainMaterial(terrainMaterial);
   digging.syncMapCenter(-1600, 900);
 
