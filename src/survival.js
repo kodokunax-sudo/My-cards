@@ -62,6 +62,11 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   const STATION_OUTPUTS = ['fieldWorkplace', 'woodWorkshop', 'furnace', 'fullWorkbench', 'bed'];
   const ITEM_IDS = [...RESOURCE_IDS, ...TOOL_IDS];
   const STACK_LIMIT = 64;
+  const droppedItems = [];
+  const pendingDrops = [];
+  const breakParticleEffects = [];
+  let pickupToastCooldown = 0;
+  let fullPickupNoticeCooldown = 0;
 
   function cleanStack(value) {
     if (!value) return null;
@@ -179,6 +184,13 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         selectedSlot,
         hunger,
         recovery,
+        droppedItems: droppedItems.map((drop) => ({
+          id: drop.id, count: drop.count,
+          x: drop.group.position.x, y: drop.group.position.y, z: drop.group.position.z,
+        })),
+        pendingDrops: pendingDrops.map((drop) => ({
+          id: drop.id, count: drop.count, x: drop.x, y: drop.y, z: drop.z, delay: drop.delay,
+        })),
         depletedTrees: world.forests.depletedIds || world.forests.trees.filter((tree) => tree.removed).map((tree) => tree.id),
         depletedRocks: world.rocks.depletedIds || [],
         depletedShrubs: world.groundCover?.depletedIds || [],
@@ -1926,6 +1938,255 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     return remaining <= emptySlots * STACK_LIMIT;
   }
 
+
+  const dropMaterials = {
+    wood: new THREE.MeshStandardMaterial({ color: 0x805838, roughness: 1 }),
+    woodLight: new THREE.MeshStandardMaterial({ color: 0xa5794d, roughness: 1 }),
+    dirt: new THREE.MeshStandardMaterial({ color: 0x765034, roughness: 1, flatShading: true }),
+    dirtTop: new THREE.MeshStandardMaterial({ color: 0x728a45, roughness: 1, flatShading: true }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x85847b, roughness: 1, flatShading: true }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x9aa3a5, roughness: 0.72, metalness: 0.28 }),
+    meat: new THREE.MeshStandardMaterial({ color: 0x9b3b38, roughness: 0.92, flatShading: true }),
+    meatLight: new THREE.MeshStandardMaterial({ color: 0xd17a6c, roughness: 0.9 }),
+    wool: new THREE.MeshStandardMaterial({ color: 0xf0ede4, roughness: 1, flatShading: true }),
+    leaf: new THREE.MeshStandardMaterial({ color: 0x759448, roughness: 1, flatShading: true }),
+    fiber: new THREE.MeshStandardMaterial({ color: 0xb5a16d, roughness: 1 }),
+  };
+
+  function createDropVisual(id) {
+    const group = new THREE.Group();
+    group.name = 'dropped-' + id;
+    const geometries = [];
+    const part = (geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = !mobileMode;
+      mesh.receiveShadow = false;
+      mesh.userData.noCollider = true;
+      geometries.push(geometry);
+      group.add(mesh);
+      return mesh;
+    };
+
+    if (id === 'logs') {
+      part(new THREE.CylinderGeometry(0.13, 0.15, 0.52, 8), dropMaterials.wood, 0, 0, 0, 0, 0, Math.PI / 2);
+      part(new THREE.CircleGeometry(0.13, 8), dropMaterials.woodLight, 0, 0, 0.263, Math.PI / 2);
+    } else if (id === 'planks') {
+      part(new THREE.BoxGeometry(0.50, 0.09, 0.24), dropMaterials.woodLight);
+    } else if (id === 'sticks' || id === 'branch' || id === 'handle') {
+      const length = id === 'handle' ? 0.58 : 0.42;
+      part(new THREE.CylinderGeometry(0.025, 0.036, length, 6), dropMaterials.wood, 0, 0, 0, 0, 0, Math.PI / 2);
+      if (id === 'branch') part(new THREE.CylinderGeometry(0.015, 0.022, 0.16, 5), dropMaterials.woodLight, 0.08, 0.05, 0, 0, 0, -0.75);
+    } else if (id === 'dirt') {
+      part(new THREE.BoxGeometry(0.34, 0.25, 0.30), dropMaterials.dirt);
+      part(new THREE.BoxGeometry(0.345, 0.035, 0.305), dropMaterials.dirtTop, 0, 0.135, 0);
+    } else if (id === 'stone' || id === 'ironOre' || id === 'ironScrap' || id === 'scrap') {
+      part(new THREE.DodecahedronGeometry(0.18, 0), id === 'stone' ? dropMaterials.stone : dropMaterials.metal);
+      if (id !== 'stone') part(new THREE.DodecahedronGeometry(0.09, 0), dropMaterials.stone, 0.12, -0.04, 0.05);
+    } else if (id === 'rawMeat') {
+      part(new THREE.DodecahedronGeometry(0.17, 1), dropMaterials.meat);
+      part(new THREE.SphereGeometry(0.07, 8, 6), dropMaterials.meatLight, 0.07, 0.04, 0.10);
+    } else if (id === 'wool') {
+      part(new THREE.DodecahedronGeometry(0.17, 1), dropMaterials.wool);
+      part(new THREE.DodecahedronGeometry(0.09, 0), dropMaterials.wool, 0.11, 0.05, 0.02);
+    } else if (id === 'leaves' || id === 'fiber') {
+      const material = id === 'leaves' ? dropMaterials.leaf : dropMaterials.fiber;
+      part(new THREE.SphereGeometry(0.13, 7, 5), material, -0.06, 0, 0, 0, 0, -0.35).scale.set(1.0, 0.38, 1.55);
+      part(new THREE.SphereGeometry(0.10, 7, 5), material, 0.09, 0.025, 0.025, 0, 0, 0.45).scale.set(1.0, 0.32, 1.45);
+    } else if (id === 'rope') {
+      part(new THREE.TorusGeometry(0.14, 0.025, 5, 12), dropMaterials.fiber, 0, 0, 0, Math.PI / 2);
+    } else if (id === 'ironIngot' || id === 'metalFastener') {
+      part(id === 'ironIngot'
+        ? new THREE.BoxGeometry(0.34, 0.12, 0.20)
+        : new THREE.CylinderGeometry(0.045, 0.045, 0.36, 7),
+      dropMaterials.metal, 0, 0, 0, 0, 0, id === 'metalFastener' ? Math.PI / 2 : 0);
+    } else if (id === 'sharpShard' || id === 'stoneWedge') {
+      part(new THREE.TetrahedronGeometry(0.20, 0), dropMaterials.stone, 0, 0, 0, 0.1, 0.2, 0.1);
+    } else if (id === 'bark') {
+      part(new THREE.BoxGeometry(0.34, 0.045, 0.20), dropMaterials.wood, 0, 0, 0, 0.1);
+    } else {
+      part(new THREE.DodecahedronGeometry(0.15, 0), dropMaterials.woodLight);
+    }
+    group.userData.dropGeometries = geometries;
+    return group;
+  }
+
+  function spawnDroppedItem(id, count, x, y, z, restored = false) {
+    const amount = Math.max(0, Math.floor(Number(count) || 0));
+    if (!ITEM_IDS.includes(id) || amount <= 0 || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const floorY = world.heightAt(x, z);
+    const groundY = Number.isFinite(floorY) ? floorY : (Number(y) || 0);
+    const group = createDropVisual(id);
+    const direction = Math.random() * Math.PI * 2;
+    const speed = restored ? 0 : 1.1 + Math.random() * 1.7;
+    group.position.set(x, restored ? groundY + 0.26 : Math.max(groundY, Number(y) || groundY) + 0.58, z);
+    group.rotation.y = Math.random() * Math.PI * 2;
+    group.scale.setScalar(0.82);
+    scene.add(group);
+    const drop = {
+      id, count: amount, group,
+      vx: Math.cos(direction) * speed,
+      vy: restored ? 0 : 2.0 + Math.random() * 1.25,
+      vz: Math.sin(direction) * speed,
+      age: restored ? 0.4 : 0,
+      spin: (Math.random() - 0.5) * 3.2,
+      phase: Math.random() * Math.PI * 2,
+      settled: restored,
+      pickupCooldown: restored ? 0.3 : 0.75,
+      nextPickupTry: 0,
+    };
+    droppedItems.push(drop);
+    while (droppedItems.length > (mobileMode ? 55 : 100)) {
+      const oldest = droppedItems.shift();
+      scene.remove(oldest.group);
+      for (const geometry of oldest.group.userData.dropGeometries || []) geometry.dispose();
+    }
+    return drop;
+  }
+
+  function scheduleDrop(id, count, x, y, z, delay = 0.42) {
+    const amount = Math.max(0, Math.floor(Number(count) || 0));
+    if (!ITEM_IDS.includes(id) || amount <= 0 || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    pendingDrops.push({ id, count: amount, x, y: Number(y) || world.heightAt(x, z) || 0, z, delay: Math.max(0, delay) });
+    return true;
+  }
+
+  function spawnBreakParticles(position, palette = [0x9a7956, 0x6d5038, 0xc3a17a], requestedCount = null) {
+    const count = requestedCount || (mobileMode ? 8 : 15);
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const velocities = [];
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 0.34;
+      positions[i * 3 + 1] = Math.random() * 0.34;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 0.34;
+      const color = new THREE.Color(palette[i % palette.length]);
+      colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.8 + Math.random() * 2.0;
+      velocities.push({
+        x: Math.cos(angle) * speed,
+        y: 1.3 + Math.random() * 2.6,
+        z: Math.sin(angle) * speed,
+      });
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const material = new THREE.PointsMaterial({
+      size: mobileMode ? 0.15 : 0.19,
+      vertexColors: true, transparent: true, opacity: 0.95,
+      depthWrite: false, sizeAttenuation: true,
+    });
+    const points = new THREE.Points(geometry, material);
+    points.position.copy(position);
+    points.frustumCulled = false;
+    scene.add(points);
+    breakParticleEffects.push({ points, velocities, age: 0, lifetime: 0.78 });
+  }
+
+  function removeDroppedItem(drop) {
+    const index = droppedItems.indexOf(drop);
+    if (index >= 0) droppedItems.splice(index, 1);
+    scene.remove(drop.group);
+    for (const geometry of drop.group.userData.dropGeometries || []) geometry.dispose();
+  }
+
+  function updateWorldDrops(dt) {
+    let inventoryChanged = false;
+    pickupToastCooldown = Math.max(0, pickupToastCooldown - dt);
+    fullPickupNoticeCooldown = Math.max(0, fullPickupNoticeCooldown - dt);
+    for (let i = pendingDrops.length - 1; i >= 0; i--) {
+      const pending = pendingDrops[i];
+      pending.delay -= dt;
+      if (pending.delay > 0) continue;
+      spawnDroppedItem(pending.id, pending.count, pending.x, pending.y, pending.z);
+      pendingDrops.splice(i, 1);
+    }
+    for (const drop of [...droppedItems]) {
+      const position = drop.group.position;
+      drop.age += dt;
+      drop.pickupCooldown = Math.max(0, drop.pickupCooldown - dt);
+      const ground = world.heightAt(position.x, position.z);
+      const floor = Number.isFinite(ground) ? ground + 0.22 : position.y;
+      if (!drop.settled) {
+        position.x += drop.vx * dt;
+        position.y += drop.vy * dt;
+        position.z += drop.vz * dt;
+        drop.vy -= 9.8 * dt;
+        drop.vx *= Math.exp(-2.2 * dt);
+        drop.vz *= Math.exp(-2.2 * dt);
+        const nextGround = world.heightAt(position.x, position.z);
+        const nextFloor = Number.isFinite(nextGround) ? nextGround + 0.22 : floor;
+        if (position.y <= nextFloor && drop.vy < 0) {
+          position.y = nextFloor;
+          if (Math.abs(drop.vy) > 1.05) {
+            drop.vy = -drop.vy * 0.24;
+            drop.vx *= 0.58;
+            drop.vz *= 0.58;
+          } else {
+            drop.vy = 0;
+            drop.settled = true;
+          }
+        }
+        drop.group.rotation.x += dt * 2.8;
+        drop.group.rotation.z += dt * 2.1;
+      } else {
+        position.y = floor + Math.sin(drop.age * 2.7 + drop.phase) * 0.055;
+        drop.group.rotation.y += drop.spin * dt * 0.35;
+      }
+      if (drop.pickupCooldown > 0 || drop.age < 0.35 || drop.nextPickupTry > 0) {
+        drop.nextPickupTry = Math.max(0, drop.nextPickupTry - dt);
+        continue;
+      }
+      const dx = camera.position.x - position.x;
+      const dz = camera.position.z - position.z;
+      const dy = Math.abs((player.feetY ?? camera.position.y - 1.5) - position.y);
+      if (dx * dx + dz * dz > 1.85 * 1.85 || dy > 2.35) continue;
+      const before = drop.count;
+      const missing = addToInventory(drop.id, drop.count);
+      const collected = before - missing;
+      if (collected > 0) {
+        inventoryChanged = true;
+        drop.count = missing;
+        if (missing <= 0) removeDroppedItem(drop);
+        else { drop.group.scale.setScalar(0.68); drop.nextPickupTry = 1.25; }
+        if (pickupToastCooldown <= 0) {
+          toast('Подобрано: ' + (itemNames[drop.id] || drop.id) + ' ×' + collected + '.');
+          pickupToastCooldown = 0.42;
+        }
+      } else if (fullPickupNoticeCooldown <= 0) {
+        toast('Предметы лежат на земле. Освободи место в инвентаре, чтобы подобрать их.');
+        fullPickupNoticeCooldown = 3.5;
+        drop.nextPickupTry = 1.5;
+      }
+    }
+    for (let i = breakParticleEffects.length - 1; i >= 0; i--) {
+      const effect = breakParticleEffects[i];
+      effect.age += dt;
+      const positionAttribute = effect.points.geometry.attributes.position;
+      for (let p = 0; p < effect.velocities.length; p++) {
+        const velocity = effect.velocities[p];
+        velocity.y -= 7.2 * dt;
+        velocity.x *= Math.exp(-1.1 * dt);
+        velocity.z *= Math.exp(-1.1 * dt);
+        positionAttribute.array[p * 3] += velocity.x * dt;
+        positionAttribute.array[p * 3 + 1] += velocity.y * dt;
+        positionAttribute.array[p * 3 + 2] += velocity.z * dt;
+      }
+      positionAttribute.needsUpdate = true;
+      effect.points.material.opacity = Math.max(0, 0.95 * (1 - effect.age / effect.lifetime));
+      if (effect.age >= effect.lifetime) {
+        scene.remove(effect.points);
+        effect.points.geometry.dispose();
+        effect.points.material.dispose();
+        breakParticleEffects.splice(i, 1);
+      }
+    }
+    if (inventoryChanged) { save(); renderPanel(); }
+  }
+
   function transferCell(source, destination) {
     if (!source || !destination || source.kind === destination.kind && source.index === destination.index) return false;
     const sourceStack = getCell(source.kind, source.index);
@@ -3070,6 +3331,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     updateHunger(dt);
     updateRecovery(dt);
     updateCriticalParticles(dt);
+    updateWorldDrops(dt);
+    world.forests?.update?.(dt);
     hitCooldown = Math.max(0, hitCooldown - dt);
     toolSwing = Math.max(0, toolSwing - dt * toolSwingSpeed);
     if (toolSwing <= 0) toolAction = 'idle';
@@ -3198,6 +3461,13 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       save();
       renderPanel();
     }
+  }
+
+  for (const drop of Array.isArray(saved?.droppedItems) ? saved.droppedItems : []) {
+    spawnDroppedItem(drop.id, drop.count, Number(drop.x), Number(drop.y), Number(drop.z), true);
+  }
+  for (const drop of Array.isArray(saved?.pendingDrops) ? saved.pendingDrops : []) {
+    scheduleDrop(drop.id, drop.count, Number(drop.x), Number(drop.y), Number(drop.z), Number(drop.delay) || 0);
   }
 
   hud.setHunger?.(hunger, MAX_HUNGER);
