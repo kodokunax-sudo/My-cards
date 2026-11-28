@@ -83,16 +83,23 @@ export function createHud() {
     setHealth(value, maximum = 5, hurt = false) {
       if (!el.health) return;
       const total = Math.max(1, Math.min(12, Math.floor(Number(maximum) || 5)));
-      const current = Math.max(0, Math.min(total, Math.floor(Number(value) || 0)));
+      const numeric = Number(value);
+      const current = Math.max(0, Math.min(total,
+        Math.round((Number.isFinite(numeric) ? numeric : 0) * 2) / 2));
+      const wholeHearts = Math.floor(current);
+      const hasHalfHeart = current - wholeHearts >= 0.5;
       const hearts = Array.from({ length: total }, (_, index) => {
         const heart = document.createElement('span');
-        heart.className = index < current ? 'full' : 'empty';
-        heart.textContent = index < current ? '♥' : '♡';
+        const isFull = index < wholeHearts;
+        const isHalf = !isFull && index === wholeHearts && hasHalfHeart;
+        heart.className = isFull ? 'full' : isHalf ? 'half' : 'empty';
+        heart.textContent = isFull || isHalf ? '♥' : '♡';
         heart.setAttribute('aria-hidden', 'true');
         return heart;
       });
       el.health.replaceChildren(...hearts);
-      el.health.setAttribute('aria-label', 'Здоровье: ' + current + ' из ' + total);
+      const healthLabel = current.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+      el.health.setAttribute('aria-label', 'Здоровье: ' + healthLabel + ' из ' + total);
       if (healthHitTimer) clearTimeout(healthHitTimer);
       el.health.classList.toggle('hurt', !!hurt);
       if (hurt) {
