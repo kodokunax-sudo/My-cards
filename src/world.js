@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createDigging } from './digging.js';
 import { configureDynamicInstanceBuffer, queueInstanceBufferRange, flushInstanceBuffer, interleaveStaticGeometryVBO } from './gpu-buffers.js';
 import { generateForestChunkData } from './chunk-generation.js';
+import { generateTerrainChunkData } from './terrain-generation.js';
 import {
   POOL_RADIUS, POOL_BOTTOM_Y, WATER_Y, GRASS_RADIUS, PLAZA_RADIUS,
 } from './config.js';
@@ -883,7 +884,7 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   };
 }
 
-function createTerrain(scene, heightAt, renderables, streamer) {
+function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptions = {}) {
   const chunksPerAxis = 14;
   const cellsPerChunk = 64;
   const chunkSize = (GRASS_RADIUS * 2) / chunksPerAxis;
@@ -891,131 +892,123 @@ function createTerrain(scene, heightAt, renderables, streamer) {
   const grass = new THREE.Color(0x557542);
   const high = new THREE.Color(0x64704b);
   const rock = new THREE.Color(0x777461);
-  const color = new THREE.Color();
   const material = createTerrainMaterial();
   const chunks = [];
+  let terrainWorker = null;
+  let nextRequestId = 1;
+  const requests = new Map();
 
-  function createTerrainGeometries(cx, cz, originX, originZ) {
-    const cells = cellsPerChunk;
-    const step = chunkSize / cells;
-    const side = cells + 3;
-    const positions = new Float32Array(side * side * 3);
-    const colors = new Float32Array(side * side * 3);
-    const uvs = new Float32Array(side * side * 2);
-    const normalIndices = [];
-    const indices = [];
-    const lowIndices = [];
+  try {
+    if (typeof Worker === 'function') {
+      terrainWorker = new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' });
+      terrainWorker.addEventListener('message', (event) => {
+        const message = event.data || {};
+        const request = requests.get(message.id);
+        if (!request) return;
+        requests.delete(message.id);
+        if (message.error) {
+          try { request.resolve(generateTerrainChunkData(request.options)); }
+          catch (error) { request.reject(error); }
+          return;
+        }
+        request.resolve(message.data || null);
+      });
+      terrainWorker.addEventListener('error', () => {
+        terrainWorker?.terminate();
+        terrainWorker = null;
+        for (const [id, request] of requests) {
+          requests.delete(id);
+          try { request.resolve(generateTerrainChunkData(request.options)); }
+          catch (error) { request.reject(error); }
+        }
+      });
+    }
+  } catch (error) {
+    terrainWorker = null;
+    console.warn('[Terrain worker] Background generation unavailable; using local generation.', error);
+  }
 
-    for (let iz = 0; iz < side; iz++) {
-      const z = originZ + (iz - 1) * step;
-      for (let ix = 0; ix < side; ix++) {
-        const x = originX + (ix - 1) * step;
-        const index = (iz * side + ix) * 3;
-        const radius = Math.hypot(x, z);
-        const h = heightAt(x, z) ?? 0;
-        const underPlaza = 1 - smoothstep(PLAZA_RADIUS - 8, PLAZA_RADIUS + 26, radius);
-        positions[index] = x;
-        positions[index + 1] = h - 0.62 * underPlaza;
-        positions[index + 2] = z;
-        const uvIndex = (iz * side + ix) * 2;
-        uvs[uvIndex] = x / 16;
-        uvs[uvIndex + 1] = z / 16;
-        const variation = valueNoise(x / 115, z / 115, 61);
-        color.copy(grass).lerp(low, (1 - variation) * 0.32);
-        color.lerp(high, smoothstep(35, 90, h) * 0.62);
-        color.lerp(rock, smoothstep(0.12, 0.42, Math.abs(h) / 225) * smoothstep(75, 145, h) * 0.58);
-        const tint = 0.92 + variation * 0.16;
-        colors[index] = color.r * tint;
-        colors[index + 1] = color.g * tint;
-        colors[index + 2] = color.b * tint;
+  function requestTerrainData(options) {
+    if (!terrainWorker) return Promise.resolve().then(() => generateTerrainChunkData(options));
+    const id = nextRequestId++;
+    return new Promise((resolve, reject) => {
+      requests.set(id, { resolve, reject, options });
+      try { terrainWorker.postMessage({ id, options }); }
+      catch (error) {
+        requests.delete(id);
+        try { resolve(generateTerrainChunkData(options)); }
+        catch (fallbackError) { reject(fallbackError); }
       }
-    }
+    });
+  }
 
-    function cellIsVisible(ix, iz) {
-      const z = originZ + (iz - 0.5) * step;
-      const nearestZ = THREE.MathUtils.clamp(0, z - step * 0.5, z + step * 0.5);
-      const x = originX + (ix - 0.5) * step;
-      const nearestX = THREE.MathUtils.clamp(0, x - step * 0.5, x + step * 0.5);
-      const radius = Math.hypot(nearestX, nearestZ);
-      return radius >= POOL_RADIUS + 0.8 && radius <= GRASS_RADIUS;
-    }
+  function onNextFrame(build) {
+    return new Promise((resolve, reject) => {
+      const run = () => { try { resolve(build()); } catch (error) { reject(error); } };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else setTimeout(run, 0);
+    });
+  }
 
-    for (let iz = 0; iz < cells + 2; iz++) {
-      for (let ix = 0; ix < cells + 2; ix++) {
-        if (!cellIsVisible(ix, iz)) continue;
-        const a = iz * side + ix;
-        const b = a + 1;
-        const c = a + side;
-        const d = c + 1;
-        normalIndices.push(a, c, b, b, c, d);
-        if (ix >= 1 && ix <= cells && iz >= 1 && iz <= cells) {
-          indices.push(a, c, b, b, c, d);
-        }
-      }
-    }
-
-    // The distant index buffer uses every second vertex from the same
-    // height grid. Shared boundary vertices keep adjacent LOD chunks aligned.
-    for (let iz = 1; iz <= cells; iz += 2) {
-      for (let ix = 1; ix <= cells; ix += 2) {
-        let valid = true;
-        for (let subZ = 0; subZ < 2 && valid; subZ++) {
-          for (let subX = 0; subX < 2; subX++) {
-            if (!cellIsVisible(ix + subX, iz + subZ)) { valid = false; break; }
-          }
-        }
-        if (valid) {
-          const a = iz * side + ix;
-          const b = a + 2;
-          const c = a + side * 2;
-          const d = c + 2;
-          lowIndices.push(a, c, b, b, c, d);
-          continue;
-        }
-
-        // Preserve the detailed triangles along the circular pool and world
-        // boundary. A coarse quad is only used when all four source cells exist.
-        for (let subZ = 0; subZ < 2; subZ++) {
-          for (let subX = 0; subX < 2; subX++) {
-            const cellX = ix + subX;
-            const cellZ = iz + subZ;
-            if (!cellIsVisible(cellX, cellZ)) continue;
-            const a = cellZ * side + cellX;
-            const b = a + 1;
-            const c = a + side;
-            const d = c + 1;
-            lowIndices.push(a, c, b, b, c, d);
-          }
-        }
-      }
-    }
-
-    if (!indices.length) return null;
+  function createTerrainMeshes(data) {
+    if (!data) return null;
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geometry.setIndex(normalIndices);
+    geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+    geometry.setIndex(data.normalIndices);
     geometry.computeVertexNormals();
-    geometry.setIndex(indices);
+    geometry.setIndex(data.indices);
+    geometry.translate(-data.centerX, 0, -data.centerZ);
 
-    const centerX = originX + chunkSize * 0.5;
-    const centerZ = originZ + chunkSize * 0.5;
-    // Both LOD meshes own independent vertex buffers. Sharing one interleaved
-    // attribute between two geometries makes disposal of either chunk unsafe.
-    geometry.translate(-centerX, 0, -centerZ);
     const lowGeometry = new THREE.BufferGeometry();
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
-      lowGeometry.setAttribute(name, new THREE.BufferAttribute(
-        attribute.array.slice(), attribute.itemSize, attribute.normalized
-      ));
+      lowGeometry.setAttribute(name, new THREE.BufferAttribute(attribute.array.slice(), attribute.itemSize, attribute.normalized));
     }
-    lowGeometry.setIndex(lowIndices);
-
+    lowGeometry.setIndex(data.lowIndices);
     interleaveStaticGeometryVBO(geometry);
     lowGeometry.computeBoundingSphere();
     geometry.computeBoundingSphere();
-    return { geometry, lowGeometry, centerX, centerZ, cx, cz };
+
+    const lod = new THREE.Group();
+    lod.name = `terrain-lod-${data.cx}-${data.cz}`;
+    lod.position.set(data.centerX, 0, data.centerZ);
+    lod.userData.chunkType = 'terrain';
+
+    const groupId = `terrain-${data.cx}-${data.cz}`;
+    const metadata = {
+      distanceLodGroup: groupId, distanceLodSwitch: 1650,
+      distanceLodCenterX: data.centerX, distanceLodCenterZ: data.centerZ,
+    };
+    const detailed = new THREE.Mesh(geometry, material);
+    detailed.receiveShadow = true;
+    detailed.castShadow = false;
+    detailed.userData.noCollider = true;
+    detailed.userData.chunkOwnsGeometry = true;
+    detailed.userData.distanceLodGroup = metadata.distanceLodGroup;
+    detailed.userData.distanceLodLevel = 0;
+    detailed.userData.distanceLodSwitch = metadata.distanceLodSwitch;
+    detailed.userData.distanceLodCenterX = metadata.distanceLodCenterX;
+    detailed.userData.distanceLodCenterZ = metadata.distanceLodCenterZ;
+    detailed.name = `terrain-high-${data.cx}-${data.cz}`;
+    registerChunkMesh(detailed, renderables, 6200);
+
+    const distant = new THREE.Mesh(lowGeometry, material);
+    distant.receiveShadow = false;
+    distant.castShadow = false;
+    distant.userData.noCollider = true;
+    distant.userData.chunkOwnsGeometry = true;
+    distant.userData.distanceLodGroup = metadata.distanceLodGroup;
+    distant.userData.distanceLodLevel = 1;
+    distant.userData.distanceLodSwitch = metadata.distanceLodSwitch;
+    distant.userData.distanceLodCenterX = metadata.distanceLodCenterX;
+    distant.userData.distanceLodCenterZ = metadata.distanceLodCenterZ;
+    distant.name = `terrain-low-${data.cx}-${data.cz}`;
+    registerChunkMesh(distant, renderables, 6200);
+    lod.add(detailed, distant);
+    scene.add(lod);
+    chunks.push(lod);
+    return lod;
   }
 
   const chunkCoordinates = [];
@@ -1030,51 +1023,26 @@ function createTerrain(scene, heightAt, renderables, streamer) {
     return Math.hypot(ax + 1600, az - 900) - Math.hypot(bx + 1600, bz - 900);
   });
 
+  const workerOptions = {
+    chunkSize, cellsPerChunk, grassRadius: GRASS_RADIUS, poolRadius: POOL_RADIUS,
+    plazaRadius: PLAZA_RADIUS, routePoints: terrainBuildOptions.routePoints || [],
+    bridgeDeckTopY: terrainBuildOptions.bridgeDeckTopY || 0,
+    colors: {
+      low: [low.r, low.g, low.b], grass: [grass.r, grass.g, grass.b],
+      high: [high.r, high.g, high.b], rock: [rock.r, rock.g, rock.b],
+    },
+  };
   for (const { cx, cz } of chunkCoordinates) {
     const originX = -GRASS_RADIUS + cx * chunkSize;
     const originZ = -GRASS_RADIUS + cz * chunkSize;
-    streamer.enqueue(originX + chunkSize * 0.5, originZ + chunkSize * 0.5, 'terrain', () => {
-      const data = createTerrainGeometries(cx, cz, originX, originZ);
-      if (!data) return null;
-      const lod = new THREE.Group();
-      lod.name = `terrain-lod-${cx}-${cz}`;
-      lod.position.set(data.centerX, 0, data.centerZ);
-      lod.userData.chunkType = 'terrain';
-
-      const detailed = new THREE.Mesh(data.geometry, material);
-      detailed.receiveShadow = true;
-      detailed.castShadow = false;
-      detailed.userData.noCollider = true;
-      detailed.userData.chunkOwnsGeometry = true;
-      detailed.userData.distanceLodGroup = `terrain-${cx}-${cz}`;
-      detailed.userData.distanceLodLevel = 0;
-      detailed.userData.distanceLodSwitch = 1650;
-      detailed.userData.distanceLodCenterX = data.centerX;
-      detailed.userData.distanceLodCenterZ = data.centerZ;
-      detailed.name = `terrain-high-${cx}-${cz}`;
-      registerChunkMesh(detailed, renderables, 6200);
-
-      const distant = new THREE.Mesh(data.lowGeometry, material);
-      distant.receiveShadow = false;
-      distant.castShadow = false;
-      distant.userData.noCollider = true;
-      distant.userData.chunkOwnsGeometry = true;
-      distant.userData.distanceLodGroup = `terrain-${cx}-${cz}`;
-      distant.userData.distanceLodLevel = 1;
-      distant.userData.distanceLodSwitch = 1650;
-      distant.userData.distanceLodCenterX = data.centerX;
-      distant.userData.distanceLodCenterZ = data.centerZ;
-      distant.name = `terrain-low-${cx}-${cz}`;
-      registerChunkMesh(distant, renderables, 6200);
-
-      lod.add(detailed, distant);
-      scene.add(lod);
-      chunks.push(lod);
-      return lod;
-    }, (lod) => {
-      const index = chunks.indexOf(lod);
-      if (index >= 0) chunks.splice(index, 1);
-    });
+    const options = { ...workerOptions, cx, cz, originX, originZ };
+    streamer.enqueue(originX + chunkSize * 0.5, originZ + chunkSize * 0.5, 'terrain', () =>
+      requestTerrainData(options).then((data) => onNextFrame(() => createTerrainMeshes(data))),
+      (lod) => {
+        const index = chunks.indexOf(lod);
+        if (index >= 0) chunks.splice(index, 1);
+      }
+    );
   }
   return chunks;
 }
@@ -2558,7 +2526,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   const renderables = [];
   const streamer = createWorldChunkStreamer({ mobile: mobileMode, scene, renderables });
   let streamTick = 0;
-  const terrain = createTerrain(scene, analyticHeightAt, renderables, streamer);
+  const terrain = createTerrain(scene, analyticHeightAt, renderables, streamer, { routePoints: routeGroundPoints, bridgeDeckTopY: BRIDGE_DECK_TOP_Y });
 
   // The road sits only 7cm above the sampled ground: no hovering strip and
   // no large artificial flattening mismatch at the inside of bends.
