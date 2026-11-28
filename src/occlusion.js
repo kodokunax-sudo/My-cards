@@ -17,10 +17,19 @@ function isOpaqueOccluder(object) {
   return true;
 }
 
-function getQualitySettings(quality) {
-  if (quality === 'low') return { depthHeight: 112, queryBudget: 4 };
-  if (quality === 'high') return { depthHeight: 224, queryBudget: 16 };
-  return { depthHeight: 160, queryBudget: 8 };
+function getQualitySettings(quality, frameMs = 16.7) {
+  const base = quality === 'low'
+    ? { depthHeight: 112, queryBudget: 4, refreshMs: 190 }
+    : quality === 'high'
+      ? { depthHeight: 224, queryBudget: 16, refreshMs: 120 }
+      : { depthHeight: 160, queryBudget: 8, refreshMs: 150 };
+  const pressure = frameMs > 38 ? 3 : frameMs > 30 ? 2 : frameMs > 24 ? 1 : 0;
+  return {
+    depthHeight: pressure >= 3 ? Math.max(96, Math.round(base.depthHeight * 0.72)) :
+      pressure === 2 ? Math.round(base.depthHeight * 0.84) : base.depthHeight,
+    queryBudget: Math.max(1, base.queryBudget - pressure * 2),
+    refreshMs: base.refreshMs + pressure * 45,
+  };
 }
 
 /**
@@ -41,6 +50,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
   const candidateByMesh = new Map();
   let disposed = false;
   let enabled = supported;
+  let topologyDirty = true;
 
   function register(object) {
     if (!object?.isMesh || !object.userData?.occlusionCandidate ||
@@ -68,6 +78,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
     };
     candidates.push(candidate);
     candidateByMesh.set(object, candidate);
+    topologyDirty = true;
     if (!disposed) enabled = supported && candidates.length > 0;
     return true;
   }
@@ -81,6 +92,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
     }
     candidate.query = null;
     candidate.pending = false;
+    topologyDirty = true;
     candidateByMesh.delete(object);
     const index = candidates.indexOf(candidate);
     if (index >= 0) candidates.splice(index, 1);
@@ -212,13 +224,14 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
       next.push({
         candidate,
+        projectedArea: projectedRadius * projectedRadius,
         distance: candidate.sphere.center.distanceToSquared(camera.position),
       });
     }
 
-    // Distant chunks are the most likely to be hidden by terrain or nearer
-    // vegetation, so they receive query slots first.
-    next.sort((a, b) => b.distance - a.distance);
+    // Larger projected chunks usually save more fragments when hidden.
+    // Distance breaks ties, while a rotating cursor prevents starvation.
+    next.sort((a, b) => b.projectedArea - a.projectedArea || b.distance - a.distance);
     activeCandidates = next.map((entry) => entry.candidate);
     queryCursor = 0;
   }
@@ -267,6 +280,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
     lastCameraFov = camera.fov;
     hasCameraSnapshot = true;
     depthValid = true;
+    topologyDirty = false;
 
     for (const candidate of candidates) {
       candidate.lastIssuedGeneration = -1;
@@ -365,12 +379,12 @@ export function createOcclusionCuller(renderer, scene, camera) {
     }
   }
 
-  function update(quality = 'medium') {
+  function update(quality = 'medium', frameMs = 16.7) {
     if (disposed || !enabled) return;
 
     restoreVisibility();
     const now = performance.now();
-    const settings = getQualitySettings(quality);
+    const settings = getQualitySettings(quality, frameMs);
     const cameraMove = hasCameraSnapshot
       ? camera.position.distanceTo(lastCameraPosition)
       : Infinity;
@@ -388,9 +402,9 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
     const cameraChanged = !hasCameraSnapshot || projectionChanged ||
       cameraMove > 1.8 || cameraTurn > 0.035;
-    if (cameraChanged) depthDirty = true;
+    if (cameraChanged || topologyDirty) depthDirty = true;
 
-    if (depthDirty && now - lastDepthAt >= MIN_REFRESH_MS) {
+    if (depthDirty && now - lastDepthAt >= settings.refreshMs) {
       renderDepthPass(now, settings.depthHeight);
       depthDirty = false;
     }
