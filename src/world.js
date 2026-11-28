@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createDigging } from './digging.js';
 import { configureDynamicInstanceBuffer, queueInstanceBufferRange, flushInstanceBuffer, interleaveStaticGeometryVBO } from './gpu-buffers.js';
+import { generateForestChunkData } from './chunk-generation.js';
 import {
   POOL_RADIUS, POOL_BOTTOM_Y, WATER_Y, GRASS_RADIUS, PLAZA_RADIUS,
 } from './config.js';
@@ -1150,7 +1151,51 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
   const collisionGrid = new Map();
   const chunks = new Map();
   const generated = new Set();
+  const pendingChunks = new Map();
   let unloadTick = 0;
+  let lastPlayerX = -1600, lastPlayerZ = 900;
+  let nextWorkerRequestId = 1;
+  let forestWorker = null;
+  const workerRequests = new Map();
+  try {
+    if (typeof Worker === 'function') {
+      forestWorker = new Worker(new URL('./chunk-worker.js', import.meta.url), { type: 'module' });
+      forestWorker.addEventListener('message', (event) => {
+        const message = event.data || {};
+        const request = workerRequests.get(message.id);
+        if (!request) return;
+        workerRequests.delete(message.id);
+        try {
+          request.resolve(Array.isArray(message.trees) ? message.trees : generateForestChunkData(request.options));
+        } catch (error) { request.reject(error); }
+      });
+      forestWorker.addEventListener('error', () => {
+        forestWorker?.terminate();
+        forestWorker = null;
+        for (const [id, request] of workerRequests) {
+          workerRequests.delete(id);
+          try { request.resolve(generateForestChunkData(request.options)); }
+          catch (error) { request.reject(error); }
+        }
+      });
+    }
+  } catch (error) {
+    forestWorker = null;
+    console.warn('[World worker] Background generation unavailable; using local generation.', error);
+  }
+  function generateCandidates(options) {
+    if (!forestWorker) return Promise.resolve().then(() => generateForestChunkData(options));
+    const id = nextWorkerRequestId++;
+    return new Promise((resolve, reject) => {
+      workerRequests.set(id, { resolve, reject, options });
+      try { forestWorker.postMessage({ id, options }); }
+      catch (error) {
+        workerRequests.delete(id);
+        try { resolve(generateForestChunkData(options)); }
+        catch (fallbackError) { reject(fallbackError); }
+      }
+    });
+  }
   const trunkGeometry = new THREE.CylinderGeometry(0.25, 0.48, 8, 7);
   const crownGeometries = [
     new THREE.IcosahedronGeometry(5.3, 0),
@@ -1194,117 +1239,82 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
 
   function generateChunk(cx, cz) {
     const key = `${cx},${cz}`;
-    if (generated.has(key)) return false;
+    if (generated.has(key)) return pendingChunks.get(key) || Promise.resolve(false);
     generated.add(key);
-    const random = createChunkRandom(cx, cz, 71);
-    const left = cx * chunkSize;
-    const top = cz * chunkSize;
-    const minIX = Math.max(0, Math.ceil((left + half) / cell));
-    const maxIX = Math.min(Math.floor((2 * half) / cell), Math.ceil((left + chunkSize + half) / cell) - 1);
-    const minIZ = Math.max(0, Math.ceil((top + half) / cell));
-    const maxIZ = Math.min(Math.floor((2 * half) / cell), Math.ceil((top + chunkSize + half) / cell) - 1);
-    const bucket = { trees: [], variants: [[], [], [], [], [], [], [], []], interactiveMeshes: [] };
-
-    for (let ix = minIX; ix <= maxIX; ix++) {
-      const x0 = -half + ix * cell;
-      for (let iz = minIZ; iz <= maxIZ; iz++) {
-        const z0 = -half + iz * cell;
-        const x = x0 + (random() - 0.5) * cell * 0.82;
-        const z = z0 + (random() - 0.5) * cell * 0.82;
-        if (Math.hypot(x, z) > half || pointInReservedArea(x, z, routePoints)) continue;
-        const forestMask =
-          valueNoise(x / 1250, z / 1250, 71) * 0.62 +
-          valueNoise(x / 2650, z / 2650, 73) * 0.38;
-        if (forestMask < 0.30 || random() > 0.44) continue;
-        const pine = random() < 0.34;
-        const tree = {
-          // Stable spatial ID, independent of which chunk loads first.
-          id: 1000000000 + ix * 1000 + iz,
-          x, z, y: heightAt(x, z) ?? 0,
-          scale: 0.78 + random() * 0.88,
-          rotation: random() * TAU,
-          hue: random(),
-          pine,
-          variant: pine ? Math.floor(random() * 3) : Math.floor(random() * 5),
-        };
+    const request = generateCandidates({ cx, cz, chunkSize, cell, half, routePoints }).then((candidates) => {
+      const centerX = (cx + 0.5) * chunkSize;
+      const centerZ = (cz + 0.5) * chunkSize;
+      if (Math.hypot(centerX - lastPlayerX, centerZ - lastPlayerZ) > 1960) {
+        generated.delete(key);
+        return false;
+      }
+      const bucket = { trees: [], variants: [[], [], [], [], [], [], [], []], interactiveMeshes: [] };
+      for (const candidate of candidates) {
+        const tree = { ...candidate, y: heightAt(candidate.x, candidate.z) ?? 0 };
         bucket.trees.push(tree);
-        bucket.variants[(pine ? 5 : 0) + tree.variant].push(tree);
+        bucket.variants[(tree.pine ? 5 : 0) + tree.variant].push(tree);
         addTreeToCollision(tree);
       }
-    }
-
-    if (!bucket.trees.length) {
+      if (!bucket.trees.length) { chunks.set(key, bucket); return true; }
+      const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, bucket.trees.length);
+      configureDynamicInstanceBuffer(trunks);
+      trunks.userData.noCollider = true;
+      trunks.userData.treeInstances = bucket.trees;
+      for (let i = 0; i < bucket.trees.length; i++) {
+        const tree = bucket.trees[i];
+        quaternion.setFromAxisAngle(up, tree.rotation);
+        position.set(tree.x, tree.y + 4 * tree.scale, tree.z);
+        scale.set(tree.scale, tree.scale, tree.scale);
+        if (tree.removed) matrix.makeScale(0, 0, 0); else matrix.compose(position, quaternion, scale);
+        trunks.setMatrixAt(i, matrix);
+        tree.trunkMesh = trunks;
+        tree.trunkInstanceId = i;
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      trunks.castShadow = true; trunks.receiveShadow = true;
+      trunks.name = `forest-trunks-${key}`;
+      registerChunkMesh(trunks, renderables, 2800, true);
+      scene.add(trunks); bucket.interactiveMeshes.push(trunks);
+      for (let variant = 0; variant < bucket.variants.length; variant++) {
+        const group = bucket.variants[variant];
+        if (!group.length) continue;
+        const crowns = new THREE.InstancedMesh(crownGeometries[variant], crownMaterials[variant], group.length);
+        configureDynamicInstanceBuffer(crowns);
+        for (let i = 0; i < group.length; i++) {
+          const tree = group[i];
+          quaternion.setFromAxisAngle(up, tree.rotation);
+          const crownY = tree.pine ? [9.4, 10.0, 10.6][tree.variant] : [8.0, 8.1, 7.8, 8.2, 8.0][tree.variant];
+          const width = tree.pine ? [1.16, 1.12, 1.04][tree.variant] : [1.25, 1.22, 1.34, 1.12, 1.28][tree.variant];
+          const height = tree.pine ? [1.08, 1.16, 1.24][tree.variant] : [1.12, 1.05, 0.82, 1.12, 1.18][tree.variant];
+          position.set(tree.x, tree.y + crownY * tree.scale, tree.z);
+          scale.set(tree.scale * width, tree.scale * height, tree.scale * width);
+          if (tree.removed) matrix.makeScale(0, 0, 0); else matrix.compose(position, quaternion, scale);
+          crowns.setMatrixAt(i, matrix);
+          const baseHue = tree.pine ? 0.315 : 0.295;
+          const hueRange = tree.pine ? 0.022 : 0.035;
+          crowns.setColorAt(i, new THREE.Color().setHSL(baseHue + tree.hue * hueRange,
+            tree.pine ? 0.58 + tree.hue * 0.12 : 0.54 + tree.hue * 0.12,
+            (tree.pine ? 0.14 : 0.17) + tree.hue * (tree.pine ? 0.055 : 0.065)));
+          tree.crownMesh = crowns; tree.crownInstanceId = i;
+        }
+        crowns.instanceMatrix.needsUpdate = true;
+        if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+        crowns.userData.noCollider = true; crowns.castShadow = true; crowns.receiveShadow = true;
+        crowns.name = `forest-crowns-${key}-${variant}`;
+        crowns.userData.treeInstances = group;
+        registerChunkMesh(crowns, renderables, 2800, true);
+        scene.add(crowns); bucket.interactiveMeshes.push(crowns);
+      }
       chunks.set(key, bucket);
       return true;
-    }
-
-    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, bucket.trees.length);
-    configureDynamicInstanceBuffer(trunks);
-    trunks.userData.noCollider = true;
-    trunks.userData.treeInstances = bucket.trees;
-    for (let i = 0; i < bucket.trees.length; i++) {
-      const tree = bucket.trees[i];
-      quaternion.setFromAxisAngle(up, tree.rotation);
-      position.set(tree.x, tree.y + 4 * tree.scale, tree.z);
-      scale.set(tree.scale, tree.scale, tree.scale);
-      if (tree.removed) matrix.makeScale(0, 0, 0);
-      else matrix.compose(position, quaternion, scale);
-      trunks.setMatrixAt(i, matrix);
-      tree.trunkMesh = trunks;
-      tree.trunkInstanceId = i;
-    }
-    trunks.instanceMatrix.needsUpdate = true;
-    trunks.castShadow = true;
-    trunks.receiveShadow = true;
-    trunks.name = `forest-trunks-${key}`;
-    registerChunkMesh(trunks, renderables, 2800, true);
-    scene.add(trunks);
-    bucket.interactiveMeshes.push(trunks);
-
-    for (let variant = 0; variant < bucket.variants.length; variant++) {
-      const group = bucket.variants[variant];
-      if (!group.length) continue;
-      const crowns = new THREE.InstancedMesh(crownGeometries[variant], crownMaterials[variant], group.length);
-      configureDynamicInstanceBuffer(crowns);
-      for (let i = 0; i < group.length; i++) {
-        const tree = group[i];
-        quaternion.setFromAxisAngle(up, tree.rotation);
-        const isPine = tree.pine;
-        const pineVariant = tree.variant;
-        const crownY = isPine ? [9.4, 10.0, 10.6][pineVariant] : [8.0, 8.1, 7.8, 8.2, 8.0][pineVariant];
-        position.set(tree.x, tree.y + crownY * tree.scale, tree.z);
-        const width = isPine ? [1.16, 1.12, 1.04][pineVariant] : [1.25, 1.22, 1.34, 1.12, 1.28][pineVariant];
-        const height = isPine ? [1.08, 1.16, 1.24][pineVariant] : [1.12, 1.05, 0.82, 1.12, 1.18][pineVariant];
-        scale.set(tree.scale * width, tree.scale * height, tree.scale * width);
-        if (tree.removed) matrix.makeScale(0, 0, 0);
-        else matrix.compose(position, quaternion, scale);
-        crowns.setMatrixAt(i, matrix);
-        const baseHue = isPine ? 0.315 : 0.295;
-        const hueRange = isPine ? 0.022 : 0.035;
-        crowns.setColorAt(i, new THREE.Color().setHSL(
-          baseHue + tree.hue * hueRange,
-          isPine ? 0.58 + tree.hue * 0.12 : 0.54 + tree.hue * 0.12,
-          (isPine ? 0.14 : 0.17) + tree.hue * (isPine ? 0.055 : 0.065)
-        ));
-        tree.crownMesh = crowns;
-        tree.crownInstanceId = i;
-      }
-      crowns.instanceMatrix.needsUpdate = true;
-      if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-      crowns.userData.noCollider = true;
-      crowns.castShadow = true;
-      crowns.receiveShadow = true;
-      crowns.name = `forest-crowns-${key}-${variant}`;
-      crowns.userData.treeInstances = group;
-      registerChunkMesh(crowns, renderables, 2800, true);
-      scene.add(crowns);
-      bucket.interactiveMeshes.push(crowns);
-    }
-
-    chunks.set(key, bucket);
-    return true;
+    }).catch((error) => {
+      generated.delete(key);
+      console.error('[World worker] Forest chunk failed:', key, error);
+      return false;
+    }).finally(() => { pendingChunks.delete(key); });
+    pendingChunks.set(key, request);
+    return request;
   }
-
   function forestCollision(x, z, feetY, height, radius, resolve = false) {
     let px = x, pz = z, changed = false;
     const iterations = resolve ? 4 : 1;
@@ -1520,6 +1530,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
   }
 
   function updateNear(x, z, maxBuilds = 1) {
+    lastPlayerX = x; lastPlayerZ = z;
     if (++unloadTick >= 24) { unloadTick = 0; unloadFar(x, z, 1960, 2); }
     const cx = Math.floor(x / chunkSize);
     const cz = Math.floor(z / chunkSize);
@@ -1543,8 +1554,12 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
 
   updateNear(-1600, 900, 1);
   return {
+    async preloadNearby(x, z, maxBuilds = 3) {
+      updateNear(x, z, maxBuilds);
+      await Promise.all([...pendingChunks.values()]);
+    },
     get count() { return trees.length; },
-    get chunks() { return generated.size; },
+    get chunks() { return chunks.size; },
     meshes: [],
     getInteractiveMeshes,
     trees,
