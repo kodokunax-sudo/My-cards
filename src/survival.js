@@ -1680,6 +1680,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let moderatorAuthorized = false;
   let mouseHeld = false;
   let mobileAttackHeld = false;
+  let miningArmedForHold = false;
   let hitCooldown = 0;
   let messageCooldown = 0;
   const raycaster = new THREE.Raycaster();
@@ -2663,12 +2664,15 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   function mobileActionStart() {
     if (mobileAttackHeld) return;
     mobileAttackHeld = true;
+    miningArmedForHold = hotbarSlots[selectedSlot]?.id !== 'rawMeat' && currentTarget()?.type === 'ground';
     if (hotbarSlots[selectedSlot]?.id === 'rawMeat') eatSelectedFood();
     else hitTarget();
   }
 
   function mobileActionEnd() {
     mobileAttackHeld = false;
+    miningArmedForHold = false;
+    resetGroundMining();
   }
 
   function hitTarget() {
@@ -3038,11 +3042,12 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   canvas.addEventListener('mousedown', (event) => {
     if (event.button !== 0 || panelOpen || moderatorOpen) return;
     mouseHeld = true;
+    miningArmedForHold = hotbarSlots[selectedSlot]?.id !== 'rawMeat' && currentTarget()?.type === 'ground';
     hitTarget();
     hitCooldown = 0.42;
   });
-  window.addEventListener('mouseup', () => { mouseHeld = false; resetGroundMining(); });
-  window.addEventListener('blur', () => { mouseHeld = false; resetGroundMining(); });
+  window.addEventListener('mouseup', () => { mouseHeld = false; miningArmedForHold = false; resetGroundMining(); });
+  window.addEventListener('blur', () => { mouseHeld = false; miningArmedForHold = false; resetGroundMining(); });
 
   function update(dt) {
     messageCooldown = Math.max(0, messageCooldown - dt);
@@ -3069,15 +3074,15 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     const attackHeld = mouseHeld || mobileAttackHeld;
     const holdingFood = hotbarSlots[selectedSlot]?.id === 'rawMeat';
     if (attackHeld && !holdingFood && !panelOpen && !moderatorOpen && player.mode === 'walk' && !player.swimming) {
-      miningTargetCheckTimer -= dt;
-      if (!activeGroundCell || miningTargetCheckTimer <= 0) {
-        const aimedTarget = currentTarget();
-        activeGroundCell = aimedTarget?.type === 'ground' ? aimedTarget.cell : null;
-        miningTargetCheckTimer = activeGroundCell ? 0.08 : 0.12;
-      }
-
-      if (activeGroundCell) {
-        updateGroundMining(dt, activeGroundCell);
+      if (miningArmedForHold) {
+        miningTargetCheckTimer -= dt;
+        if (!activeGroundCell || miningTargetCheckTimer <= 0) {
+          const aimedTarget = currentTarget();
+          activeGroundCell = aimedTarget?.type === 'ground' ? aimedTarget.cell : null;
+          miningTargetCheckTimer = activeGroundCell ? 0.08 : 0.12;
+        }
+        if (activeGroundCell) updateGroundMining(dt, activeGroundCell);
+        else resetGroundMining();
       } else {
         resetGroundMining();
         if (hitCooldown <= 0) {
@@ -3092,6 +3097,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       }
       resetGroundMining();
       miningTargetCheckTimer = 0;
+      if (!attackHeld || holdingFood || panelOpen || moderatorOpen || player.mode !== 'walk' || player.swimming) miningArmedForHold = false;
     }
     let changed = false;
     let stoneBufferChanged = false;
