@@ -1013,7 +1013,7 @@ function createTerrain(scene, heightAt, renderables, streamer) {
       registerChunkMesh(distant, renderables, 6200);
 
       lod.addLevel(detailed, 0);
-      lod.addLevel(distant, 1650);
+      lod.addLevel(distant, 1650, 0.12);
       scene.add(lod);
       chunks.push(lod);
       return lod;
