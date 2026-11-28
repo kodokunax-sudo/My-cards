@@ -40,6 +40,11 @@ export function createPhysicsWorld(scene, worldInfo = null) {
   const position = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3();
+  const rayOrigin = new THREE.Vector3();
+  const collisionLocal = new THREE.Vector3();
+  const resolveLocal = new THREE.Vector3();
+  const nearbyShapeScratch = [];
+  let nearbyQueryStamp = 0;
 
   function insertCollider(shape) {
     colliders.push(shape);
@@ -192,13 +197,19 @@ export function createPhysicsWorld(scene, worldInfo = null) {
     const maxX = Math.floor((x + radius) / CELL_SIZE);
     const minZ = Math.floor((z - radius) / CELL_SIZE);
     const maxZ = Math.floor((z + radius) / CELL_SIZE);
-    const found = new Set();
+    const found = nearbyShapeScratch;
+    found.length = 0;
+    const stamp = ++nearbyQueryStamp;
 
     for (let cx = minX; cx <= maxX; cx++) {
       for (let cz = minZ; cz <= maxZ; cz++) {
         const bucket = grid.get(cellKey(cx, cz));
         if (!bucket) continue;
-        for (const shape of bucket) found.add(shape);
+        for (const shape of bucket) {
+          if (shape.nearbyQueryStamp === stamp) continue;
+          shape.nearbyQueryStamp = stamp;
+          found.push(shape);
+        }
       }
     }
     return found;
@@ -222,7 +233,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
     }
 
     if (floors.length) {
-      raycaster.set(new THREE.Vector3(x, high + 0.08, z), down);
+      raycaster.set(rayOrigin.set(x, high + 0.08, z), down);
       raycaster.near = 0;
       raycaster.far = maxStepUp + maxDrop + 0.16;
       const hits = raycaster.intersectObjects(floors, false);
@@ -258,7 +269,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
     }
 
     if (shape.kind === 'ellipsoid') {
-      const local = new THREE.Vector3(x, feetY + height * 0.5, z).applyMatrix4(shape.inverse);
+      const local = collisionLocal.set(x, feetY + height * 0.5, z).applyMatrix4(shape.inverse);
       const dx = local.x - shape.localCenterX;
       const dz = local.z - shape.localCenterZ;
       const rx = shape.radiusX + radius / shape.scaleX;
@@ -267,7 +278,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
     }
 
     if (shape.kind === 'obb') {
-      const local = new THREE.Vector3(x, feetY + height * 0.5, z).applyMatrix4(shape.inverse);
+      const local = collisionLocal.set(x, feetY + height * 0.5, z).applyMatrix4(shape.inverse);
       const closestX = THREE.MathUtils.clamp(local.x, shape.bounds.min.x, shape.bounds.max.x);
       const closestZ = THREE.MathUtils.clamp(local.z, shape.bounds.min.z, shape.bounds.max.z);
       const dx = local.x - closestX;
@@ -318,7 +329,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
         if (headY <= shape.minY + EPSILON || feetY >= shape.maxY - EPSILON) continue;
 
         if (shape.kind === 'ellipsoid') {
-          const local = new THREE.Vector3(px, feetY + height * 0.5, pz).applyMatrix4(shape.inverse);
+          const local = resolveLocal.set(px, feetY + height * 0.5, pz).applyMatrix4(shape.inverse);
           let dx = local.x - shape.localCenterX;
           let dz = local.z - shape.localCenterZ;
           let rx = shape.radiusX + radius / shape.scaleX;
@@ -376,7 +387,7 @@ export function createPhysicsWorld(scene, worldInfo = null) {
         }
 
         if (shape.kind === 'obb') {
-          const local = new THREE.Vector3(px, feetY + height * 0.5, pz).applyMatrix4(shape.inverse);
+          const local = resolveLocal.set(px, feetY + height * 0.5, pz).applyMatrix4(shape.inverse);
           const closestX = THREE.MathUtils.clamp(local.x, shape.bounds.min.x, shape.bounds.max.x);
           const closestZ = THREE.MathUtils.clamp(local.z, shape.bounds.min.z, shape.bounds.max.z);
           let dx = local.x - closestX;
@@ -393,14 +404,19 @@ export function createPhysicsWorld(scene, worldInfo = null) {
             } else {
               // Player center is inside the box footprint: choose the nearest
               // side in world metres, not in unscaled mesh-local units.
-              const options = [
-                { distance: (local.x - shape.bounds.min.x) * shape.scaleX, axis: 'x', value: shape.bounds.min.x - radiusX - 0.02 },
-                { distance: (shape.bounds.max.x - local.x) * shape.scaleX, axis: 'x', value: shape.bounds.max.x + radiusX + 0.02 },
-                { distance: (local.z - shape.bounds.min.z) * shape.scaleZ, axis: 'z', value: shape.bounds.min.z - radiusZ - 0.02 },
-                { distance: (shape.bounds.max.z - local.z) * shape.scaleZ, axis: 'z', value: shape.bounds.max.z + radiusZ + 0.02 },
-              ].sort((a, b) => a.distance - b.distance);
-              if (options[0].axis === 'x') local.x = options[0].value;
-              else local.z = options[0].value;
+              const left = (local.x - shape.bounds.min.x) * shape.scaleX;
+              const right = (shape.bounds.max.x - local.x) * shape.scaleX;
+              const back = (local.z - shape.bounds.min.z) * shape.scaleZ;
+              const front = (shape.bounds.max.z - local.z) * shape.scaleZ;
+              let nearest = left;
+              let axis = 0;
+              if (right < nearest) { nearest = right; axis = 1; }
+              if (back < nearest) { nearest = back; axis = 2; }
+              if (front < nearest) axis = 3;
+              if (axis === 0) local.x = shape.bounds.min.x - radiusX - 0.02;
+              else if (axis === 1) local.x = shape.bounds.max.x + radiusX + 0.02;
+              else if (axis === 2) local.z = shape.bounds.min.z - radiusZ - 0.02;
+              else local.z = shape.bounds.max.z + radiusZ + 0.02;
             }
             const candidate = local.applyMatrix4(shape.forward);
             px = candidate.x;
@@ -418,14 +434,19 @@ export function createPhysicsWorld(scene, worldInfo = null) {
         let distance = Math.hypot(dx, dz);
         if (distance < radius) {
           if (distance < 0.0001) {
-            const sides = [
-              { d: px - box.min.x, x: box.min.x - radius - 0.02, z: pz },
-              { d: box.max.x - px, x: box.max.x + radius + 0.02, z: pz },
-              { d: pz - box.min.z, x: px, z: box.min.z - radius - 0.02 },
-              { d: box.max.z - pz, x: px, z: box.max.z + radius + 0.02 },
-            ].sort((a, b) => a.d - b.d);
-            px = sides[0].x;
-            pz = sides[0].z;
+            const left = px - box.min.x;
+            const right = box.max.x - px;
+            const back = pz - box.min.z;
+            const front = box.max.z - pz;
+            let nearest = left;
+            let side = 0;
+            if (right < nearest) { nearest = right; side = 1; }
+            if (back < nearest) { nearest = back; side = 2; }
+            if (front < nearest) side = 3;
+            if (side === 0) px = box.min.x - radius - 0.02;
+            else if (side === 1) px = box.max.x + radius + 0.02;
+            else if (side === 2) pz = box.min.z - radius - 0.02;
+            else pz = box.max.z + radius + 0.02;
           } else {
             const penetration = radius - distance;
             px += (dx / distance) * penetration;
