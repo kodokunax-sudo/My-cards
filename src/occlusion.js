@@ -130,13 +130,13 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
   function restoreVisibility() {
     for (const candidate of candidates) {
-      candidate.mesh.visible = candidate.baseVisible;
+      candidate.mesh.visible = candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false;
     }
   }
 
   function applyVisibility() {
     for (const candidate of candidates) {
-      candidate.mesh.visible = candidate.baseVisible && !candidate.occluded;
+      candidate.mesh.visible = candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false && !candidate.occluded;
     }
   }
 
@@ -177,7 +177,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
     for (const candidate of candidates) {
       const mesh = candidate.mesh;
-      if (!candidate.baseVisible) {
+      if (!candidate.baseVisible || mesh.userData?.distanceVisible === false) {
         candidate.occluded = false;
         continue;
       }
