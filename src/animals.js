@@ -9,7 +9,7 @@ const SPECIES = {
   hare: { name: 'Заяц', radius: 0.34, height: 1.25, walk: 1.15, run: 5.8, flee: 8.5, hp: 5, meat: 1 },
   deer: { name: 'Олень', radius: 0.52, height: 2.05, walk: 0.9, run: 4.6, flee: 8.0, hp: 20, meat: 4 },
   boar: { name: 'Кабан', radius: 0.58, height: 1.2, walk: 0.75, run: 3.2, flee: 5.0, hp: 25, meat: 3 },
-  bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 1.25, run: 4.8, flee: 7.5, hp: 5, meat: 1 },
+  bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 2.2, run: 6.2, flee: 18, hp: 5, meat: 1 },
   sheep: { name: 'Овца', radius: 0.50, height: 1.28, walk: 0.82, run: 4.1, flee: 8.5, hp: 15, meat: 2 },
   wolf: { name: 'Волк', radius: 0.48, height: 1.65, walk: 1.0, run: 6.1, flee: 0, hp: 25, meat: 2 },
 };
@@ -381,6 +381,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       panicRetargetTimer: 0,
       kickCooldownTimer: 0,
       kickAnimationTimer: 0,
+      birdAltitude: kind === 'bird' ? 2.2 + Math.random() * 1.4 : 0,
+      birdRetargetTimer: kind === 'bird' ? Math.random() * 0.8 : 0,
       knockbackVelocityX: 0,
       knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
@@ -625,6 +627,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     let bestDistance = maxDistance;
     for (const animal of animals) {
       if (animal.dead || (animal.kind !== 'hare' && animal.kind !== 'bird' && animal.kind !== 'sheep')) continue;
+      // A wolf cannot catch a bird that is already safely airborne.
+      if (animal.kind === 'bird' && animal.y - wolf.y > 1.25) continue;
       const distance = Math.hypot(animal.x - wolf.x, animal.z - wolf.z);
       if (distance < bestDistance) {
         best = animal;
@@ -652,20 +656,29 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     }
 
     for (const wing of animal.wings) {
-      const flap = animal.state === 'flee' || animal.state === 'panic'
-        ? Math.sin(animal.phase * 2.2) * 0.82
-        : Math.sin(animal.phase * 0.8) * 0.10;
+      const flyingBird = animal.kind === 'bird';
+      const flap = flyingBird
+        ? Math.sin(animal.phase * (animal.state === 'panic' ? 3.4 : 2.65)) *
+          (animal.state === 'panic' || animal.state === 'flee' ? 0.92 : 0.68)
+        : animal.state === 'flee' || animal.state === 'panic'
+          ? Math.sin(animal.phase * 2.2) * 0.82
+          : Math.sin(animal.phase * 0.8) * 0.10;
       wing.pivot.rotation.z = wing.side * (0.06 + flap);
-      wing.pivot.rotation.x = animal.state === 'flee' ? Math.sin(animal.phase * 2.2) * 0.18 : 0;
+      wing.pivot.rotation.x = flyingBird || animal.state === 'flee' || animal.state === 'panic'
+        ? Math.sin(animal.phase * 2.2) * 0.18
+        : 0;
     }
 
     const bob = animal.kind === 'hare'
       ? (moving ? Math.abs(Math.sin(animal.phase * 2)) * 0.16 : Math.sin(animal.phase * 0.55) * 0.012)
       : animal.kind === 'bird'
-        ? (animal.state === 'flee' ? Math.abs(Math.sin(animal.phase * 2)) * 0.15 : Math.sin(animal.phase) * 0.06)
+        ? Math.sin(animal.phase * 2.6) * (animal.state === 'panic' ? 0.13 : 0.075)
         : moving ? Math.abs(Math.sin(animal.phase * 2)) * (animal.kind === 'deer' ? 0.055 : 0.035)
           : Math.sin(animal.phase * 0.7) * 0.012;
     animal.root.position.y = animal.y + bob;
+    if (animal.kind === 'bird') {
+      animal.root.rotation.x = moving ? -0.10 : 0.025;
+    }
 
     const reactingToHit = animal.hurtTimer > 0;
     if (animal.body) {
@@ -734,6 +747,107 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       animal.state = 'flee';
       animal.fleeTimer = Math.max(animal.fleeTimer, 0.8);
     }
+  }
+
+  function moveBird(animal, targetX, targetZ, speed, altitude, dt) {
+    const dx = targetX - animal.x;
+    const dz = targetZ - animal.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > 0.001) {
+      const step = Math.min(distance, speed * dt);
+      animal.x += (dx / distance) * step;
+      animal.z += (dz / distance) * step;
+      const desiredHeading = Math.atan2(dx, dz);
+      const delta = Math.atan2(
+        Math.sin(desiredHeading - animal.heading),
+        Math.cos(desiredHeading - animal.heading)
+      );
+      animal.heading += delta * Math.min(1, dt * 4.8);
+      animal.root.rotation.y = animal.heading;
+    }
+
+    const groundY = world.heightAt(animal.x, animal.z);
+    if (Number.isFinite(groundY)) {
+      const wingLift = Math.sin(animal.phase * 1.4) * 0.10;
+      const targetY = groundY + altitude + wingLift;
+      animal.y = THREE.MathUtils.damp(animal.y, targetY, 3.6, dt);
+    }
+    animal.root.position.set(animal.x, animal.y, animal.z);
+    return distance <= speed * dt + 0.45;
+  }
+
+  function updateBird(animal, dt, playerX, playerZ) {
+    let danger = null;
+    let dangerDistance = 30;
+    for (const candidate of animals) {
+      if (candidate.dead || candidate.kind !== 'wolf') continue;
+      const distance = Math.hypot(candidate.x - animal.x, candidate.z - animal.z);
+      if (distance < dangerDistance) {
+        danger = candidate;
+        dangerDistance = distance;
+      }
+    }
+
+    const playerDistance = Math.hypot(playerX - animal.x, playerZ - animal.z);
+    const playerThreat = player.mode !== 'fly' && playerDistance < 18;
+    const dangerX = danger && dangerDistance < 30 ? danger.x : playerX;
+    const dangerZ = danger && dangerDistance < 30 ? danger.z : playerZ;
+    const hasThreat = (danger && dangerDistance < 30) || playerThreat;
+
+    animal.birdRetargetTimer = Math.max(0, animal.birdRetargetTimer - dt);
+    let speed = SPECIES.bird.walk;
+    let altitude = animal.birdAltitude;
+    let moving = true;
+
+    if (animal.panicTimer > 0) {
+      animal.panicTimer = Math.max(0, animal.panicTimer - dt);
+      if (animal.birdRetargetTimer <= 0) {
+        const awayAngle = Math.atan2(animal.x - dangerX, animal.z - dangerZ);
+        const angle = awayAngle + (Math.random() - 0.5) * 1.35;
+        const distance = 20 + Math.random() * 18;
+        animal.targetX = animal.x + Math.sin(angle) * distance;
+        animal.targetZ = animal.z + Math.cos(angle) * distance;
+        animal.birdRetargetTimer = 0.14 + Math.random() * 0.12;
+      }
+      animal.state = 'panic';
+      speed = SPECIES.bird.run * 3;
+      altitude = 5.2;
+    } else if (hasThreat) {
+      if (animal.birdRetargetTimer <= 0 || animal.state !== 'flee') {
+        const awayAngle = Math.atan2(animal.x - dangerX, animal.z - dangerZ);
+        const angle = awayAngle + (Math.random() - 0.5) * 0.55;
+        const distance = 24 + Math.random() * 18;
+        animal.targetX = animal.x + Math.sin(angle) * distance;
+        animal.targetZ = animal.z + Math.cos(angle) * distance;
+        animal.birdRetargetTimer = 0.55 + Math.random() * 0.25;
+      }
+      animal.state = 'flee';
+      animal.fleeTimer = 2.4;
+      speed = SPECIES.bird.run * 1.25;
+      altitude = 4.0;
+    } else if (animal.fleeTimer > 0) {
+      animal.fleeTimer = Math.max(0, animal.fleeTimer - dt);
+      animal.state = 'flee';
+      speed = SPECIES.bird.run;
+      altitude = 3.3;
+    } else {
+      animal.wanderTimer -= dt;
+      if (animal.wanderTimer <= 0 || animal.state === 'idle') {
+        const angle = Math.random() * TAU;
+        const distance = 7 + Math.random() * 15;
+        animal.targetX = animal.x + Math.cos(angle) * distance;
+        animal.targetZ = animal.z + Math.sin(angle) * distance;
+        animal.wanderTimer = 2.5 + Math.random() * 4.0;
+        animal.birdAltitude = 2.0 + Math.random() * 1.7;
+      }
+      animal.state = 'flight';
+      speed = SPECIES.bird.walk + 0.9;
+      altitude = animal.birdAltitude;
+    }
+
+    const arrived = moveBird(animal, animal.targetX, animal.targetZ, speed, altitude, dt);
+    if (arrived && animal.state === 'flight') animal.wanderTimer = 0;
+    animateModel(animal, dt, !arrived || speed > 0, speed);
   }
 
   function updatePrey(animal, dt, playerX, playerZ) {
@@ -967,6 +1081,11 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
         continue;
       }
       animal.hurtTimer = 0;
+
+      if (animal.kind === 'bird') {
+        updateBird(animal, dt, playerX, playerZ);
+        continue;
+      }
 
       if (animal.panicTimer > 0) {
         updatePanic(animal, dt, playerX, playerZ);
