@@ -2905,26 +2905,17 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     }
 
     if (miningProgress < 1) return;
-    if (!canStoreItem('dirt', 1)) {
-      miningProgress = 0.99;
-      world.digging.setCrack(cell, miningProgress);
-      renderMiningProgress(miningProgress, 'НЕТ МЕСТА В ИНВЕНТАРЕ');
-      if (!miningInventoryNotice) {
-        toast('Освободи слот: выкопанный грунт не помещается в инвентарь.');
-        miningInventoryNotice = true;
-      }
-      return;
-    }
-
     const result = world.digging.dig(cell);
     if (!result) {
       renderMiningProgress(1, 'ЗДЕСЬ НЕЛЬЗЯ КОПАТЬ');
       return;
     }
-    addToInventory('dirt', 1);
+    const dirtPosition = new THREE.Vector3(result.x, world.heightAt(result.x, result.z) + 0.28, result.z);
+    spawnBreakParticles(dirtPosition, [0x765034, 0x9a7048, 0x668347], 10);
+    scheduleDrop('dirt', 1, result.x, dirtPosition.y, result.z, 0.18);
     save();
     renderPanel();
-    toast('Блок грунта сломан: +1 грунт. Глубина: ' + result.depth + '/' + result.maxDepth + '.');
+    toast('Грунт выкопан. Комок земли упал рядом. Глубина: ' + result.depth + '/' + result.maxDepth + '.');
 
     miningProgress = 0;
     miningBlockActive = false;
@@ -2978,11 +2969,14 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       flushInstanceBuffer(gatherMesh);
       const itemId = isFiber ? 'fiber' : isLeaf ? 'leaves' : 'sticks';
       const amount = isFiber || isLeaf ? 2 + Math.floor(Math.random() * 3) : 1 + (Math.random() < 0.18 ? 1 : 0);
-      const missing = addToInventory(itemId, amount);
+      const breakPosition = new THREE.Vector3(target.node.x, target.node.y + 0.35, target.node.z);
+      spawnBreakParticles(breakPosition, isFiber ? [0x8eaa61, 0xb5a16d, 0x6f8747] :
+        isLeaf ? [0x648440, 0x8eaa52, 0xb0bd75] : [0x805838, 0xa5794d, 0x59432f]);
+      scheduleDrop(itemId, amount, target.node.x, target.node.y + 0.2, target.node.z, 0.22);
       save(); renderPanel();
       const label = isFiber ? 'волокна' : isLeaf ? 'листьев' : 'палок';
-      const message = isFiber ? 'Куст собран: +' : isLeaf ? 'Листья собраны: +' : 'Палки подобраны: +';
-      toast(message + (amount - missing) + ' ' + label + '.' + (missing ? ' Инвентарь заполнен.' : ''));
+      const message = isFiber ? 'Волокно выпало: +' : isLeaf ? 'Листья выпали: +' : 'Палки выпали: +';
+      toast(message + amount + ' ' + label + '. Подойди и подбери.');
       return;
     }
 
@@ -2997,28 +2991,24 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         selectedTool.endsWith('Pickaxe') ? 3 : 1;
       const critical = !!player.criticalHitReady;
       const damage = critical ? baseDamage * 2 : baseDamage;
-      const meatYield = wildlife?.getMeatYield?.(target.animal) || 0;
-      if (target.animal.hp <= damage && meatYield > 0 && !canStoreItem('rawMeat', meatYield)) {
-        toast('Инвентарь заполнен. Освободи место для мяса.');
-        return;
-      }
       const criticalPosition = target.animal.root.position.clone();
       criticalPosition.y += 0.62;
+      const animalDropX = target.animal.x;
+      const animalDropZ = target.animal.z;
+      const animalGroundY = world.heightAt(animalDropX, animalDropZ);
+      const animalDropY = (Number.isFinite(animalGroundY) ? animalGroundY : target.animal.y) + 0.25;
       const result = wildlife?.damageAnimal?.(target.animal, damage);
       if (!result || result.invulnerable) return;
       if (critical) spawnCriticalParticles(criticalPosition);
       if (result.dead) {
-        const missing = addToInventory('rawMeat', result.meat);
-        const missingWool = result.wool ? addToInventory('wool', result.wool) : 0;
-        syncInventoryTotals();
+        scheduleDrop('rawMeat', result.meat, animalDropX, animalDropY, animalDropZ, 0.72);
+        if (result.wool) scheduleDrop('wool', result.wool, animalDropX + 0.55, animalDropY, animalDropZ + 0.25, 0.86);
         save();
         renderPanel();
         const woolMessage = result.wool
-          ? ' Шерсть выпала: +' + (result.wool - missingWool) + '.' + (missingWool ? ' Не хватило места в инвентаре.' : '')
+          ? ' Шерсть тоже выпала на землю.'
           : target.animal.kind === 'sheep' ? ' Шерсть не выпала. Шанс был 60%.' : '';
-        toast(result.name + ' добыт: +' + (result.meat - missing) + ' сырого мяса.' +
-          (missing ? ' Не поместилось в инвентарь.' : ' Переложи мясо в быстрый слот и нажми Q, чтобы поесть.') +
-          woolMessage);
+        toast(result.name + ' повержен. Мясо упало на землю.' + woolMessage + ' Подойди, чтобы подобрать.');
       } else {
         toast(result.name + ': осталось ' + result.hp + ' ед. здоровья.' +
           (critical ? ' КРИТИЧЕСКИЙ УДАР!' : ''));
@@ -3036,13 +3026,13 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         world.groundCover.remove(target.shrub);
         const fiberAmount = 1 + Math.floor(Math.random() * 2);
         const leafAmount = 2 + Math.floor(Math.random() * 3);
-        const missingFiber = addToInventory('fiber', fiberAmount);
-        const missingLeaves = addToInventory('leaves', leafAmount);
+        const bushPosition = new THREE.Vector3(target.shrub.x, target.shrub.y + 0.7, target.shrub.z);
+        spawnBreakParticles(bushPosition, [0x5f813e, 0x8da84d, 0xabbc6d], mobileMode ? 10 : 18);
+        scheduleDrop('fiber', fiberAmount, target.shrub.x - 0.35, target.shrub.y + 0.25, target.shrub.z, 0.34);
+        scheduleDrop('leaves', leafAmount, target.shrub.x + 0.35, target.shrub.y + 0.25, target.shrub.z, 0.48);
         save();
         renderPanel();
-        toast('Куст сломан: +' + (fiberAmount - missingFiber) + ' волокна, +' +
-          (leafAmount - missingLeaves) + ' листьев. Через 5 минут вырастет снова.' +
-          (missingFiber + missingLeaves ? ' Инвентарь заполнен.' : ''));
+        toast('Куст сломан: волокно и листья выпали рядом. Подойди, чтобы собрать. Через 5 минут куст вырастет снова.');
       } else {
         save();
         toast('Куст повреждён: осталось ' + target.shrub.hp + '/2 прочности.');
@@ -3056,9 +3046,11 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       if (target.rock.hp <= 0) {
         world.rocks.remove(target.rock);
         const amount = 2 + Math.floor(Math.random() * 3);
-        const missing = addToInventory('stone', amount);
+        const rockPosition = new THREE.Vector3(target.rock.x, target.rock.y + 0.5, target.rock.z);
+        spawnBreakParticles(rockPosition, [0x77766f, 0xaaa99e, 0x4e4e49], mobileMode ? 12 : 20);
+        scheduleDrop('stone', amount, target.rock.x, target.rock.y + 0.2, target.rock.z, 0.42);
         save(); renderPanel();
-        toast('Декоративный камень разбит: +' + (amount - missing) + ' камня.' + (missing ? ' Инвентарь заполнен.' : ' Через 5 минут здесь появится новый.'));
+        toast('Камень расколот: куски упали на землю. Подойди и подбери. Через 5 минут здесь появится новый.');
       } else {
         save();
         toast('Декоративный камень: осталось ' + target.rock.hp + '/' + target.rock.maxHp + ' прочности.');
@@ -3073,7 +3065,10 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       target.tree.health -= damage;
       if (target.tree.health > 0) world.forests.setHealthById?.({ id: target.tree.id, health: target.tree.health });
       if (target.tree.health <= 0) {
-        world.forests.remove(target.tree);
+        if (world.forests.fell) world.forests.fell(target.tree);
+        else world.forests.remove(target.tree);
+        const treeBreakPosition = new THREE.Vector3(target.tree.x, target.tree.y + 2.4 * target.tree.scale, target.tree.z);
+        spawnBreakParticles(treeBreakPosition, [0x59432f, 0x805838, 0x9b754b], mobileMode ? 14 : 24);
         let sticksChanged = false, leavesChanged = false;
         const clearTreeResources = (list, mesh, isStick, isLeaf) => {
           for (const node of list) {
@@ -3090,11 +3085,10 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         if (sticksChanged) flushInstanceBuffer(stickMesh);
         if (leavesChanged) flushInstanceBuffer(leafMesh);
         const woodYield = 2 + Math.floor(Math.random() * 6);
-        const missingLogs = addToInventory('logs', woodYield);
+        scheduleDrop('logs', woodYield, target.tree.x + 0.55, target.tree.y + 0.25, target.tree.z + 0.3, 1.28);
         save();
         renderPanel();
-        toast('Дерево срублено: +' + (woodYield - missingLogs) + ' древесины.' +
-          (missingLogs ? ' Инвентарь заполнен.' : ' Через 10 минут оно вырастет на этом же месте.'));
+        toast('Дерево падает! Древесина появится на земле после падения. Через 10 минут дерево вырастет снова.');
       } else {
         save();
         toast('Удар по дереву: осталось ' + target.tree.health + '/' + TREE_HP + '.');
@@ -3119,11 +3113,12 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
           target.node.type === 1 ? 3 + Math.floor(Math.random() * 2) :
           target.node.type === 3 ? 1 + Math.floor(Math.random() * 2) :
           2 + Math.floor(Math.random() * 2);
-        const missing = addToInventory('ironScrap', amount);
+        const scrapPosition = new THREE.Vector3(target.node.x, target.node.y + 0.45, target.node.z);
+        spawnBreakParticles(scrapPosition, [0x9aa3a5, 0x6b777b, 0xc3c9c7], mobileMode ? 12 : 20);
+        scheduleDrop('ironScrap', amount, target.node.x, target.node.y + 0.2, target.node.z, 0.42);
         save();
         renderPanel();
-        toast('Старый объект разобран: +' + (amount - missing) + ' железного лома.' +
-          (missing ? ' Инвентарь заполнен.' : ' Через 5 минут объект заменится другим.'));
+        toast('Старый объект разобран: железный лом рассыпался по земле. Подойди и подбери. Через 5 минут объект заменится другим.');
       } else {
         save();
         toast('Металл поддаётся: осталось ' + target.node.hp + ' прочности.');
@@ -3144,11 +3139,12 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         writeIronOreNode(target.node, true);
         flushInstanceBuffer(ironOreMesh);
         const amount = 2 + Math.floor(Math.random() * 3);
-        const missing = addToInventory('ironOre', amount);
+        const orePosition = new THREE.Vector3(target.node.x, target.node.y + 0.5, target.node.z);
+        spawnBreakParticles(orePosition, [0x77766f, 0xaeb8bb, 0x5d7079], mobileMode ? 12 : 20);
+        scheduleDrop('ironOre', amount, target.node.x, target.node.y + 0.2, target.node.z, 0.42);
         save();
         renderPanel();
-        toast('Железная жила добыта: +' + (amount - missing) + ' руды.' +
-          (missing ? ' Инвентарь заполнен.' : ' Через 5 минут появится новая жила.'));
+        toast('Железная жила расколота: руда упала на землю. Подойди и подбери. Через 5 минут появится новая жила.');
       } else {
         save();
         toast('Железная жила: осталось ' + target.node.hp + '/18 прочности.');
@@ -3167,11 +3163,12 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       writeNode(target.node, true);
       flushInstanceBuffer(stoneMesh);
       const stoneYield = 2 + Math.floor(Math.random() * 3);
-      const missingStone = addToInventory('stone', stoneYield);
+      const stonePosition = new THREE.Vector3(target.node.x, target.node.y + 0.55, target.node.z);
+      spawnBreakParticles(stonePosition, [0x77766f, 0xaaa99e, 0x4e4e49], mobileMode ? 12 : 20);
+      scheduleDrop('stone', stoneYield, target.node.x, target.node.y + 0.2, target.node.z, 0.42);
       save();
       renderPanel();
-      toast('Каменная глыба разрушена: +' + (stoneYield - missingStone) + ' камня.' +
-        (missingStone ? ' Инвентарь заполнен.' : ' Через 5 минут она появится в другом месте.'));
+      toast('Каменная глыба раскололась: камни упали на землю. Подойди, чтобы подобрать. Через 5 минут глыба появится в другом месте.');
     } else {
       save();
       toast('Камень раскалывается: осталось ' + target.node.hp + '/' + STONE_HP + '.');
