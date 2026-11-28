@@ -1120,7 +1120,6 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       animal.aiAccumulator = 0;
 
       if (animal.hitStunTimer > 0 || isAirborne) {
-        const launchGroundY = world.heightAt(animal.x, animal.z);
         const nextX = animal.x + animal.knockbackVelocityX * dt;
         const nextZ = animal.z + animal.knockbackVelocityZ * dt;
         const groundY = world.heightAt(nextX, nextZ);
