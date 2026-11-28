@@ -58,6 +58,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
   const animals = [];
   const deathParticleSystems = [];
+  const animalUpdateSnapshot = [];
   const animalGrid = new Map();
   const reusableAnimalBuckets = [];
   const nearbyAnimalScratch = [];
@@ -1082,8 +1083,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const playerZ = camera.position.z;
     updateDeathParticleSystems(dt);
     rebuildAnimalGrid();
+    animalUpdateSnapshot.length = animals.length;
+    for (let i = 0; i < animals.length; i++) animalUpdateSnapshot[i] = animals[i];
 
-    for (const animal of [...animals]) {
+    for (const animal of animalUpdateSnapshot) {
       if (animal.dead) {
         if (Number.isFinite(animal.deathTimer)) updateDeathAnimation(animal, dt);
         continue;
@@ -1112,9 +1115,9 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
           animal.aiAccumulator += dt;
           if (animal.aiAccumulator < aiInterval) continue;
           animalDt = animal.aiAccumulator;
-          animal.aiAccumulator = 0;
         }
       }
+      animal.aiAccumulator = 0;
 
       if (animal.hitStunTimer > 0 || isStillAirborne) {
         const nextX = animal.x + animal.knockbackVelocityX * dt;
