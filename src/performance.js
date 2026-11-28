@@ -75,7 +75,7 @@ export function createPerformanceMonitor(renderer, scene, getWorldStats = () => 
   }
 
   function endFrame(frameMs, cpuMs) {
-    samples.push({ frame: Math.max(0, Math.min(250, Number(frameMs) || 0)) });
+    samples.push({ frame: Math.max(0, Number(frameMs) || 0) });
     if (samples.length > 180) samples.shift();
     lastCpuMs = Math.max(0, Number(cpuMs) || 0);
     if (!visible) return;
