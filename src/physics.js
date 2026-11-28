@@ -11,7 +11,8 @@ const ELLIPSOID_GEOMETRIES = new Set([
 ]);
 
 function cellKey(x, z) {
-  return `${x},${z}`;
+  // Collider and floor grids cover a bounded world; packed numeric keys avoid per-query string allocation.
+  return (x + 512) * 1024 + (z + 512);
 }
 
 function angleInGap(angle, start, end) {
