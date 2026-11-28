@@ -2470,7 +2470,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   // is generated until the player moves toward the edge of this bubble.
   await streamer.preloadNearby(-1600, 900, onProgress);
   const initialChunkBuilds = mobileMode ? 3 : 13;
-  forests.updateNear(-1600, 900, initialChunkBuilds);
+  await forests.preloadNearby(-1600, 900, initialChunkBuilds);
   groundCover.updateNear(-1600, 900, initialChunkBuilds);
   rocks.updateNear(-1600, 900, initialChunkBuilds);
   onProgress('Ближайшая область готова.');
