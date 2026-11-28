@@ -1114,6 +1114,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
   const collisionGrid = new Map();
   const chunks = new Map();
   const generated = new Set();
+  let unloadTick = 0;
   const trunkGeometry = new THREE.CylinderGeometry(0.25, 0.48, 8, 7);
   const crownGeometries = [
     new THREE.IcosahedronGeometry(5.3, 0),
@@ -1417,6 +1418,41 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     return restored;
   }
 
+  function unloadFar(x, z, maxDistance = 1960, maxUnloads = 2) {
+    let unloaded = 0;
+    for (const [key, bucket] of chunks) {
+      if (unloaded >= maxUnloads) break;
+      const [cx, cz] = key.split(',').map(Number);
+      const centerX = (cx + 0.5) * chunkSize;
+      const centerZ = (cz + 0.5) * chunkSize;
+      if (Math.hypot(centerX - x, centerZ - z) <= maxDistance) continue;
+
+      for (const mesh of bucket.interactiveMeshes) removeChunkMesh(mesh, renderables);
+      const removedTrees = new Set(bucket.trees);
+      for (const tree of bucket.trees) {
+        treeById.delete(tree.id);
+        tree.trunkMesh = null;
+        tree.crownMesh = null;
+        const cellX = Math.floor(tree.x / collisionCellSize);
+        const cellZ = Math.floor(tree.z / collisionCellSize);
+        const cellKey = `${cellX},${cellZ}`;
+        const cellBucket = collisionGrid.get(cellKey);
+        if (cellBucket) {
+          const index = cellBucket.indexOf(tree);
+          if (index >= 0) cellBucket.splice(index, 1);
+          if (!cellBucket.length) collisionGrid.delete(cellKey);
+        }
+      }
+      for (let i = trees.length - 1; i >= 0; i--) {
+        if (removedTrees.has(trees[i])) trees.splice(i, 1);
+      }
+      chunks.delete(key);
+      generated.delete(key);
+      unloaded++;
+    }
+    return unloaded;
+  }
+
   function isNearTree(x, z, clearance = 8) {
     const minCellX = Math.floor((x - clearance) / collisionCellSize);
     const maxCellX = Math.floor((x + clearance) / collisionCellSize);
@@ -1448,6 +1484,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
   }
 
   function updateNear(x, z, maxBuilds = 1) {
+    if (++unloadTick >= 24) { unloadTick = 0; unloadFar(x, z, 1960, 2); }
     const cx = Math.floor(x / chunkSize);
     const cz = Math.floor(z / chunkSize);
     const candidates = [];
@@ -1478,6 +1515,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     update(dt) { updateFallingTrees(Math.max(0, Math.min(Number(dt) || 0, 0.1))); },
     fell(tree) { return removeTree(tree, undefined, true); },
     updateNear,
+    unloadFar,
     remove: removeTree,
     removeById(entry) {
       const id = typeof entry === 'object' && entry ? Number(entry.id) : Number(entry);
@@ -1523,8 +1561,10 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
   const chunkSize = 640;
   const SHRUB_RESPAWN_MS = 5 * 60 * 1000;
   const generated = new Set();
+  const chunkContents = new Map();
   const meshes = [];
   const shrubMeshes = [];
+  let unloadTick = 0;
   const shrubById = new Map();
   const depleted = new Map();
   const damaged = new Map();
@@ -1596,6 +1636,7 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
     const key = `${cx},${cz}`;
     if (generated.has(key)) return false;
     generated.add(key);
+    const chunkMeshesForCell = [];
     const random = createChunkRandom(cx, cz, 83);
     const grass = [];
     const shrubs = [];
@@ -1661,6 +1702,7 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
       registerChunkMesh(mesh, renderables, 1700, true);
       scene.add(mesh);
       meshes.push(mesh);
+      chunkMeshesForCell.push(mesh);
     }
 
     if (shrubs.length) {
@@ -1700,7 +1742,9 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
       scene.add(mesh);
       meshes.push(mesh);
       shrubMeshes.push(mesh);
+      chunkMeshesForCell.push(mesh);
     }
+    chunkContents.set(key, { meshes: chunkMeshesForCell, shrubs });
     return true;
   }
 
@@ -1740,7 +1784,36 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
     }
   }
 
+  function unloadFar(x, z, maxDistance = 1760, maxUnloads = 2) {
+    let unloaded = 0;
+    for (const [key, chunk] of chunkContents) {
+      if (unloaded >= maxUnloads) break;
+      const [cx, cz] = key.split(',').map(Number);
+      const centerX = (cx + 0.5) * chunkSize;
+      const centerZ = (cz + 0.5) * chunkSize;
+      if (Math.hypot(centerX - x, centerZ - z) <= maxDistance) continue;
+
+      for (const mesh of chunk.meshes) {
+        removeChunkMesh(mesh, renderables);
+        let index = meshes.indexOf(mesh);
+        if (index >= 0) meshes.splice(index, 1);
+        index = shrubMeshes.indexOf(mesh);
+        if (index >= 0) shrubMeshes.splice(index, 1);
+      }
+      for (const shrub of chunk.shrubs) {
+        shrubById.delete(shrub.id);
+        shrub.mesh = null;
+        shrub.instanceId = -1;
+      }
+      chunkContents.delete(key);
+      generated.delete(key);
+      unloaded++;
+    }
+    return unloaded;
+  }
+
   function updateNear(x, z, maxBuilds = 1) {
+    if (++unloadTick >= 24) { unloadTick = 0; unloadFar(x, z, 1760, 2); }
     const now = Date.now();
     const respawnMeshes = new Set();
     for (const shrub of shrubById.values()) {
@@ -1785,6 +1858,7 @@ function createGroundCover(scene, heightAt, routePoints, rnd, renderables) {
     get chunks() { return generated.size; },
     meshes,
     updateNear,
+    unloadFar,
     getInteractiveMeshes,
     remove: removeShrub,
     removeById(entry) {
