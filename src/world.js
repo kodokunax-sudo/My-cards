@@ -769,6 +769,8 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   const initialJobLimit = mobile ? 8 : Infinity;
   let loaded = 0;
   let unloadedTotal = 0;
+  let currentPlayerX = -1600;
+  let currentPlayerZ = 900;
 
   function enqueue(x, z, type, build, onUnload = null) {
     jobs.push({ x, z, type, build, onUnload, done: false, loading: false, promise: null, object: null, order: jobs.length });
@@ -796,7 +798,16 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
     if (result && typeof result.then === 'function') {
       job.loading = true;
       job.promise = Promise.resolve(result).then((object) => {
-        job.object = object || null;
+        const resolved = object || null;
+        const distance = Math.hypot(job.x - currentPlayerX, job.z - currentPlayerZ);
+        if (resolved && distance > UNLOAD_RADIUS) {
+          job.onUnload?.(resolved);
+          removeChunkMesh(resolved, renderables);
+          job.object = null;
+          job.done = false;
+          return null;
+        }
+        job.object = resolved;
         job.done = true;
         if (job.object) loaded++;
         return job.object;
@@ -829,7 +840,7 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
     let count = 0;
     for (const job of jobs) {
       if (count >= maxUnloads) break;
-      if (!job.done || job.loading || !job.object || job.object.userData?.walkable) continue;
+      if (!job.done || job.loading || !job.object) continue;
       if (Math.hypot(job.x - x, job.z - z) <= UNLOAD_RADIUS) continue;
       const object = job.object;
       job.onUnload?.(object);
@@ -850,6 +861,8 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
       for (let i = 0; i < Math.min(count, nearby.length); i++) buildOne(nearby[i]);
     },
     async preloadNearby(x, z, onProgress = () => {}) {
+      currentPlayerX = x;
+      currentPlayerZ = z;
       const nearby = nearbyJobs(x, z);
       const buildLimit = Math.min(nearby.length, initialJobLimit);
       for (let i = 0; i < buildLimit; i++) {
@@ -868,6 +881,8 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
       return buildLimit;
     },
     update(x, z) {
+      currentPlayerX = x;
+      currentPlayerZ = z;
       unloadFar(x, z, mobile ? 1 : 2);
       const nearby = nearbyJobs(x, z);
       if (nearby.length) buildOne(nearby[0]);
@@ -1025,7 +1040,7 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
   const workerOptions = {
     chunkSize, cellsPerChunk, grassRadius: GRASS_RADIUS, poolRadius: POOL_RADIUS,
     plazaRadius: PLAZA_RADIUS, routePoints: terrainBuildOptions.routePoints || [],
-    bridgeDeckTopY: terrainBuildOptions.bridgeDeckTopY || 0,
+    bridgeDeckTopY: terrainBuildOptions.bridgeDeckTopY ?? 0,
     colors: {
       low: [low.r, low.g, low.b], grass: [grass.r, grass.g, grass.b],
       high: [high.r, high.g, high.b], rock: [rock.r, rock.g, rock.b],
