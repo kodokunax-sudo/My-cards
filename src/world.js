@@ -296,14 +296,19 @@ function registerChunkMesh(mesh, renderables, maxDistance, occlusionCandidate = 
   renderables.occlusionCuller?.register?.(mesh);
 }
 
-function removeChunkMesh(mesh, renderables) {
-  if (!mesh) return;
-  renderables?.occlusionCuller?.unregister?.(mesh);
-  const index = renderables?.indexOf(mesh) ?? -1;
-  if (index >= 0) renderables.splice(index, 1);
-  mesh.parent?.remove(mesh);
-  if (mesh.userData?.chunkOwnsGeometry) mesh.geometry?.dispose?.();
-  mesh.dispose?.();
+function removeChunkMesh(root, renderables) {
+  if (!root) return;
+  const cleanup = (object) => {
+    if (!object?.isMesh) return;
+    renderables?.occlusionCuller?.unregister?.(object);
+    const index = renderables?.indexOf(object) ?? -1;
+    if (index >= 0) renderables.splice(index, 1);
+    if (object.userData?.chunkOwnsGeometry) object.geometry?.dispose?.();
+  };
+  if (typeof root.traverse === 'function') root.traverse(cleanup);
+  else cleanup(root);
+  root.parent?.remove(root);
+  root.dispose?.();
 }
 
 function createTerrainMaterial() {
@@ -854,11 +859,8 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
 
 function createTerrain(scene, heightAt, renderables, streamer) {
   const chunksPerAxis = 14;
-  // 64 cells in each 800m chunk => 12.5m spacing (was 26.7m).
   const cellsPerChunk = 64;
   const chunkSize = (GRASS_RADIUS * 2) / chunksPerAxis;
-  const step = chunkSize / cellsPerChunk;
-
   const low = new THREE.Color(0x3c5a32);
   const grass = new THREE.Color(0x557542);
   const high = new THREE.Color(0x64704b);
@@ -866,6 +868,108 @@ function createTerrain(scene, heightAt, renderables, streamer) {
   const color = new THREE.Color();
   const material = createTerrainMaterial();
   const chunks = [];
+
+  function createTerrainGeometries(cx, cz, originX, originZ) {
+    const cells = cellsPerChunk;
+    const step = chunkSize / cells;
+    const side = cells + 3;
+    const positions = new Float32Array(side * side * 3);
+    const colors = new Float32Array(side * side * 3);
+    const uvs = new Float32Array(side * side * 2);
+    const normalIndices = [];
+    const indices = [];
+    const lowIndices = [];
+
+    for (let iz = 0; iz < side; iz++) {
+      const z = originZ + (iz - 1) * step;
+      for (let ix = 0; ix < side; ix++) {
+        const x = originX + (ix - 1) * step;
+        const index = (iz * side + ix) * 3;
+        const radius = Math.hypot(x, z);
+        const h = heightAt(x, z) ?? 0;
+        const underPlaza = 1 - smoothstep(PLAZA_RADIUS - 8, PLAZA_RADIUS + 26, radius);
+        positions[index] = x;
+        positions[index + 1] = h - 0.62 * underPlaza;
+        positions[index + 2] = z;
+        const uvIndex = (iz * side + ix) * 2;
+        uvs[uvIndex] = x / 16;
+        uvs[uvIndex + 1] = z / 16;
+        const variation = valueNoise(x / 115, z / 115, 61);
+        color.copy(grass).lerp(low, (1 - variation) * 0.32);
+        color.lerp(high, smoothstep(35, 90, h) * 0.62);
+        color.lerp(rock, smoothstep(0.12, 0.42, Math.abs(h) / 225) * smoothstep(75, 145, h) * 0.58);
+        const tint = 0.92 + variation * 0.16;
+        colors[index] = color.r * tint;
+        colors[index + 1] = color.g * tint;
+        colors[index + 2] = color.b * tint;
+      }
+    }
+
+    function cellIsVisible(ix, iz) {
+      const z = originZ + (iz - 0.5) * step;
+      const nearestZ = THREE.MathUtils.clamp(0, z - step * 0.5, z + step * 0.5);
+      const x = originX + (ix - 0.5) * step;
+      const nearestX = THREE.MathUtils.clamp(0, x - step * 0.5, x + step * 0.5);
+      const radius = Math.hypot(nearestX, nearestZ);
+      return radius >= POOL_RADIUS + 0.8 && radius <= GRASS_RADIUS;
+    }
+
+    for (let iz = 0; iz < cells + 2; iz++) {
+      for (let ix = 0; ix < cells + 2; ix++) {
+        if (!cellIsVisible(ix, iz)) continue;
+        const a = iz * side + ix;
+        const b = a + 1;
+        const c = a + side;
+        const d = c + 1;
+        normalIndices.push(a, c, b, b, c, d);
+        if (ix >= 1 && ix <= cells && iz >= 1 && iz <= cells) {
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+    }
+
+    // The distant index buffer uses every second vertex from the same
+    // height grid. Shared boundary vertices keep adjacent LOD chunks aligned.
+    for (let iz = 1; iz <= cells; iz += 2) {
+      for (let ix = 1; ix <= cells; ix += 2) {
+        let valid = true;
+        for (let subZ = 0; subZ < 2 && valid; subZ++) {
+          for (let subX = 0; subX < 2; subX++) {
+            if (!cellIsVisible(ix + subX, iz + subZ)) { valid = false; break; }
+          }
+        }
+        if (!valid) continue;
+        const a = iz * side + ix;
+        const b = a + 2;
+        const c = a + side * 2;
+        const d = c + 2;
+        lowIndices.push(a, c, b, b, c, d);
+      }
+    }
+
+    if (!indices.length) return null;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(normalIndices);
+    geometry.computeVertexNormals();
+    geometry.setIndex(indices);
+    interleaveStaticGeometryVBO(geometry);
+
+    const lowGeometry = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      lowGeometry.setAttribute(name, attribute);
+    }
+    lowGeometry.setIndex(lowIndices);
+
+    const centerX = originX + chunkSize * 0.5;
+    const centerZ = originZ + chunkSize * 0.5;
+    geometry.translate(-centerX, 0, -centerZ);
+    lowGeometry.computeBoundingSphere();
+    geometry.computeBoundingSphere();
+    return { geometry, lowGeometry, centerX, centerZ, cx, cz };
+  }
 
   const chunkCoordinates = [];
   for (let cz = 0; cz < chunksPerAxis; cz++) {
@@ -878,93 +982,43 @@ function createTerrain(scene, heightAt, renderables, streamer) {
     const bz = -GRASS_RADIUS + (b.cz + 0.5) * chunkSize;
     return Math.hypot(ax + 1600, az - 900) - Math.hypot(bx + 1600, bz - 900);
   });
+
   for (const { cx, cz } of chunkCoordinates) {
     const originX = -GRASS_RADIUS + cx * chunkSize;
     const originZ = -GRASS_RADIUS + cz * chunkSize;
     streamer.enqueue(originX + chunkSize * 0.5, originZ + chunkSize * 0.5, 'terrain', () => {
-      // One-cell halo around every chunk. It participates in normal
-      // calculation but its triangles are not rendered, so adjacent chunks
-      // share the same smooth edge normals and do not form visible seams.
-      const side = cellsPerChunk + 3;
-      const positions = new Float32Array(side * side * 3);
-      const colors = new Float32Array(side * side * 3);
-      const uvs = new Float32Array(side * side * 2);
-      const normalIndices = [];
-      const indices = [];
+      const data = createTerrainGeometries(cx, cz, originX, originZ);
+      if (!data) return null;
+      const lod = new THREE.LOD();
+      lod.name = `terrain-lod-${cx}-${cz}`;
+      lod.position.set(data.centerX, 0, data.centerZ);
+      lod.userData.chunkType = 'terrain';
 
-      for (let iz = 0; iz < side; iz++) {
-        const z = originZ + (iz - 1) * step;
-        for (let ix = 0; ix < side; ix++) {
-          const x = originX + (ix - 1) * step;
-          const index = (iz * side + ix) * 3;
-          const radius = Math.hypot(x, z);
-          const h = heightAt(x, z) ?? 0;
+      const detailed = new THREE.Mesh(data.geometry, material);
+      detailed.receiveShadow = true;
+      detailed.castShadow = false;
+      detailed.userData.noCollider = true;
+      detailed.userData.chunkOwnsGeometry = true;
+      detailed.userData.nativeLod = true;
+      detailed.name = `terrain-high-${cx}-${cz}`;
+      registerChunkMesh(detailed, renderables, 6200);
 
-          // Terrain continues underneath the plaza rim. The plaza tile sits
-          // above it, eliminating the exposed triangular gap at its perimeter.
-          const underPlaza = 1 - smoothstep(PLAZA_RADIUS - 8, PLAZA_RADIUS + 26, radius);
-          positions[index] = x;
-          positions[index + 1] = h - 0.62 * underPlaza;
-          positions[index + 2] = z;
-          const uvIndex = (iz * side + ix) * 2;
-          uvs[uvIndex] = x / 16;
-          uvs[uvIndex + 1] = z / 16;
+      const distant = new THREE.Mesh(data.lowGeometry, material);
+      distant.receiveShadow = false;
+      distant.castShadow = false;
+      distant.userData.noCollider = true;
+      distant.userData.chunkOwnsGeometry = true;
+      distant.userData.nativeLod = true;
+      distant.name = `terrain-low-${cx}-${cz}`;
+      registerChunkMesh(distant, renderables, 6200);
 
-          const variation = valueNoise(x / 115, z / 115, 61);
-          color.copy(grass).lerp(low, (1 - variation) * 0.32);
-          color.lerp(high, smoothstep(35, 90, h) * 0.62);
-          color.lerp(rock, smoothstep(0.12, 0.42, Math.abs(h) / 225) * smoothstep(75, 145, h) * 0.58);
-          const tint = 0.92 + variation * 0.16;
-          colors[index] = color.r * tint;
-          colors[index + 1] = color.g * tint;
-          colors[index + 2] = color.b * tint;
-        }
-      }
-
-      for (let iz = 0; iz < cellsPerChunk + 2; iz++) {
-        const z = originZ + (iz - 0.5) * step;
-        const nearestZ = THREE.MathUtils.clamp(0, z - step * 0.5, z + step * 0.5);
-        for (let ix = 0; ix < cellsPerChunk + 2; ix++) {
-          const x = originX + (ix - 0.5) * step;
-          const nearestX = THREE.MathUtils.clamp(0, x - step * 0.5, x + step * 0.5);
-          const nearestRadius = Math.hypot(nearestX, nearestZ);
-          if (nearestRadius < POOL_RADIUS + 0.8 || nearestRadius > GRASS_RADIUS) continue;
-
-          const a = iz * side + ix;
-          const b = a + 1;
-          const c = a + side;
-          const d = c + 1;
-          normalIndices.push(a, c, b, b, c, d);
-          if (ix >= 1 && ix <= cellsPerChunk && iz >= 1 && iz <= cellsPerChunk) {
-            indices.push(a, c, b, b, c, d);
-          }
-        }
-      }
-
-      if (!indices.length) return;
-
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      geometry.setIndex(normalIndices);
-      geometry.computeVertexNormals();
-      // Keep halo triangles out of the draw call while retaining their normals.
-      geometry.setIndex(indices);
-      interleaveStaticGeometryVBO(geometry);
-
-      const terrain = new THREE.Mesh(geometry, material);
-      terrain.receiveShadow = true;
-      terrain.castShadow = false;
-      terrain.userData.noCollider = true;
-      terrain.userData.chunkOwnsGeometry = true;
-      terrain.name = `terrain-chunk-${cx}-${cz}`;
-      registerChunkMesh(terrain, renderables, 6200);
-      scene.add(terrain);
-      chunks.push(terrain);
-      return terrain;
-    }, (mesh) => {
-      const index = chunks.indexOf(mesh);
+      lod.addLevel(detailed, 0);
+      lod.addLevel(distant, 1650);
+      scene.add(lod);
+      chunks.push(lod);
+      return lod;
+    }, (lod) => {
+      const index = chunks.indexOf(lod);
       if (index >= 0) chunks.splice(index, 1);
     });
   }
