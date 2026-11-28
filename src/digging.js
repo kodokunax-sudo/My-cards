@@ -111,6 +111,9 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
       for (let dx = 0; dx < CHUNK_CELLS; dx++) {
         const ix = startX + dx;
         const iz = startZ + dz;
+        const centerX = (ix + 0.5) * CELL_SIZE;
+        const centerZ = (iz + 0.5) * CELL_SIZE;
+        if (!canDigAt(centerX, centerZ)) continue;
         const x0 = ix * CELL_SIZE;
         const x1 = x0 + CELL_SIZE;
         const z0 = iz * CELL_SIZE;
