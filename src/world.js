@@ -2231,7 +2231,19 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     return Number.isFinite(heightAt(x, z));
   };
 
-  const canDigAt = (x, z) => canSpawnResourceAt(x, z, 2.5);
+  const canDigAt = (x, z) => {
+    // Keep the fountain, water, road, bridge and tree roots protected, but let
+    // players dig near the starting house instead of blocking a 92m radius.
+    if (Math.hypot(x, z) < 285) return false;
+    if (Math.hypot(x + 1600, z - 900) < 20) return false;
+    if (pointInReservedArea(x, z, routePoints)) return false;
+    const main = mainRiverStation(x, z);
+    if (main.distance < mainRiverHalfWidth(main.station) * RIVER_WATER_WIDTH_SCALE + 2.5) return false;
+    const side = tributaryStation(x, z);
+    if (side.distance < tributaryHalfWidth(side.station) * RIVER_WATER_WIDTH_SCALE + 2.5) return false;
+    if (forests.isNearTree(x, z, 2.5)) return false;
+    return Number.isFinite(heightAt(x, z));
+  };
   const digging = createDigging(scene, heightAt, canDigAt);
   const digAwareHeightAt = (x, z) => digging.heightAt(x, z);
 
