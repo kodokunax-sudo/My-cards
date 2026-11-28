@@ -2347,3 +2347,44 @@ body.paused #moderator-toggle { display:none; }
     font-size: 8px;
   }
 }
+
+
+/* Lightweight in-game performance diagnostics (F3 or graphics settings). */
+.performance-monitor {
+  position: fixed;
+  z-index: 120;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  max-width: min(94vw, 430px);
+  margin: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  color: #d7f6d5;
+  background: rgba(5, 12, 12, 0.88);
+  border: 1px solid rgba(133, 211, 157, 0.55);
+  box-shadow: 0 5px 24px rgba(0,0,0,.4);
+  font: 10px/1.48 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.performance-monitor[hidden] { display: none !important; }
+.performance-toggle {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  color: #d8f2d8;
+  background: rgba(32, 63, 43, .76);
+  border: 1px solid rgba(145, 202, 151, .48);
+  border-radius: 3px;
+  font: 800 10px/1.2 system-ui, sans-serif;
+  letter-spacing: .06em;
+  cursor: pointer;
+}
+.performance-toggle:hover { background: rgba(43, 82, 54, .9); }
+@media (max-width: 620px) {
+  .performance-monitor { top: 6px; left: 6px; padding: 7px 8px; font-size: 8px; }
+}
