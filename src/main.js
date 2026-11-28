@@ -692,7 +692,7 @@ function animate() {
       renderer.shadowMap.needsUpdate = true;
     }
   });
-  const streamProgress = performanceMonitor.measure('world', () => world.update(elapsed, camera.position));
+  const streamProgress = performanceMonitor.measure('world', () => world.update(elapsed, camera.position, camera.far));
   const worldLoading = document.getElementById('world-loading');
   if (worldLoading && streamProgress) {
     if (streamProgress.pending > 0) {
