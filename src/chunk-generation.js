@@ -61,11 +61,13 @@ export function generateForestChunkData({ cx, cz, chunkSize = 640, cell = 16, ha
       const forestMask = valueNoise(x / 1250, z / 1250, 71) * 0.62 + valueNoise(x / 2650, z / 2650, 73) * 0.38;
       if (forestMask < 0.30 || random() > 0.44) continue;
       const pine = random() < 0.34;
+      const scale = 0.78 + random() * 0.88;
+      const rotation = random() * Math.PI * 2;
+      const hue = random();
       const variant = pine ? Math.floor(random() * 3) : Math.floor(random() * 5);
       trees.push({
         id: 1000000000 + ix * 1000 + iz,
-        x, z, scale: 0.78 + random() * 0.88,
-        rotation: random() * Math.PI * 2, hue: random(), pine, variant,
+        x, z, scale, rotation, hue, pine, variant,
       });
     }
   }
