@@ -1250,6 +1250,30 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
       }
     });
   }
+
+  const chunkBuildQueue = [];
+  let chunkBuildFrameScheduled = false;
+  function processChunkBuildQueue() {
+    chunkBuildFrameScheduled = false;
+    const job = chunkBuildQueue.shift();
+    if (job) {
+      try { job.resolve(job.build()); }
+      catch (error) { job.reject(error); }
+    }
+    if (chunkBuildQueue.length) scheduleChunkBuildFrame();
+  }
+  function scheduleChunkBuildFrame() {
+    if (chunkBuildFrameScheduled) return;
+    chunkBuildFrameScheduled = true;
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(processChunkBuildQueue);
+    else setTimeout(processChunkBuildQueue, 0);
+  }
+  function scheduleChunkBuild(build) {
+    return new Promise((resolve, reject) => {
+      chunkBuildQueue.push({ build, resolve, reject });
+      scheduleChunkBuildFrame();
+    });
+  }
   const trunkGeometry = new THREE.CylinderGeometry(0.25, 0.48, 8, 7);
   const crownGeometries = [
     new THREE.IcosahedronGeometry(5.3, 0),
@@ -1295,7 +1319,8 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
     const key = `${cx},${cz}`;
     if (generated.has(key)) return pendingChunks.get(key) || Promise.resolve(false);
     generated.add(key);
-    const request = generateCandidates({ cx, cz, chunkSize, cell, half, routePoints }).then((candidates) => {
+    const request = generateCandidates({ cx, cz, chunkSize, cell, half, routePoints }).then((candidates) =>
+      scheduleChunkBuild(() => {
       const centerX = (cx + 0.5) * chunkSize;
       const centerZ = (cz + 0.5) * chunkSize;
       if (Math.hypot(centerX - lastPlayerX, centerZ - lastPlayerZ) > 1960) {
@@ -1404,7 +1429,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
 
       chunks.set(key, bucket);
       return true;
-    }).catch((error) => {
+    })).catch((error) => {
       generated.delete(key);
       console.error('[World worker] Forest chunk failed:', key, error);
       return false;
