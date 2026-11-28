@@ -883,7 +883,19 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     group.name = 'held-' + id;
     group.visible = false;
 
-    if (id === 'logs') {
+    if (id === 'dirt') {
+      const soilMaterial = new THREE.MeshStandardMaterial({ color: 0x795438, roughness: 1, flatShading: true });
+      const soilTopMaterial = new THREE.MeshStandardMaterial({ color: 0x806044, roughness: 1, flatShading: true });
+      const soilDarkMaterial = new THREE.MeshStandardMaterial({ color: 0x563a28, roughness: 1, flatShading: true });
+      toolPart(group, new THREE.BoxGeometry(0.38, 0.30, 0.34), soilMaterial, 0, -0.08, 0);
+      toolPart(group, new THREE.BoxGeometry(0.385, 0.035, 0.345), soilTopMaterial, 0, 0.088, 0);
+      for (let i = 0; i < 5; i++) {
+        const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.018 + (i % 2) * 0.008, 0), soilDarkMaterial);
+        pebble.position.set(-0.13 + i * 0.065, 0.11 + (i % 2) * 0.006, (i % 3 - 1) * 0.09);
+        pebble.userData.noCollider = true;
+        group.add(pebble);
+      }
+    } else if (id === 'logs') {
       toolPart(group, new THREE.CylinderGeometry(0.12, 0.13, 0.58, 9), woodHeadMaterial, 0, -0.06, 0, Math.PI / 2);
       toolPart(group, new THREE.CircleGeometry(0.12, 9), handleMaterial, 0, -0.06, 0.292, 0, 1, 1, 1, Math.PI / 2);
       toolPart(group, new THREE.CircleGeometry(0.12, 9), handleMaterial, 0, -0.06, -0.292, 0, 1, 1, 1, -Math.PI / 2);
