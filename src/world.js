@@ -956,8 +956,7 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
     geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
     geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
-    geometry.setIndex(data.normalIndices);
-    geometry.computeVertexNormals();
+    geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geometry.setIndex(data.indices);
     geometry.translate(-data.centerX, 0, -data.centerZ);
 
