@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const TAU = Math.PI * 2;
 const MAX_HEALTH = 5;
 const ANIMAL_HIT_INVULNERABILITY = 0.5;
-const ANIMAL_HIT_STUN = 0.62;
+const ANIMAL_HIT_STUN = 0.18;
 
 const SPECIES = {
   hare: { name: 'Заяц', radius: 0.34, height: 1.25, walk: 1.15, run: 5.8, flee: 8.5, hp: 5, meat: 1 },
@@ -377,6 +377,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       hitFlashTimer: 0,
       hitStunTimer: 0,
       hitOriginalMaterials: [],
+      panicTimer: 0,
+      panicRetargetTimer: 0,
+      kickCooldownTimer: 0,
+      kickAnimationTimer: 0,
       knockbackVelocityX: 0,
       knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
@@ -450,7 +454,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
   function startDeathAnimation(animal) {
     if (!animal || animal.dead) return;
-    setAnimalHitFlash(animal, false);
+    if (!animal.hitOriginalMaterials?.length) setAnimalHitFlash(animal, true);
     animal.dead = true;
     animal.deathTimer = 0;
     animal.deathFallDuration = 0.58;
@@ -561,6 +565,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     animal.hitStunTimer = ANIMAL_HIT_STUN;
     animal.hitInvulnerableTimer = ANIMAL_HIT_INVULNERABILITY;
     animal.hitFlashTimer = ANIMAL_HIT_INVULNERABILITY;
+    animal.panicTimer = 1.0;
+    animal.panicRetargetTimer = 0;
     setAnimalHitFlash(animal, true);
 
     const awayX = animal.x - camera.position.x;
@@ -638,12 +644,15 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       const phaseOffset = animal.legs.length >= 4 ? fourLegPhases[i] : (i % 2) * Math.PI;
       const stride = Math.sin(animal.phase + phaseOffset) * gaitSpeed;
       const leg = animal.legs[i];
-      leg.rotation.x = stride;
+      const kickProgress = animal.kind === 'deer' && animal.kickAnimationTimer > 0
+        ? Math.sin((1 - animal.kickAnimationTimer / 0.56) * Math.PI)
+        : 0;
+      leg.rotation.x = stride + ((i === 1 || i === 3) ? kickProgress * 1.35 : 0);
       leg.rotation.z = moving ? Math.cos(animal.phase + phaseOffset) * 0.035 : 0;
     }
 
     for (const wing of animal.wings) {
-      const flap = animal.state === 'flee'
+      const flap = animal.state === 'flee' || animal.state === 'panic'
         ? Math.sin(animal.phase * 2.2) * 0.82
         : Math.sin(animal.phase * 0.8) * 0.10;
       wing.pivot.rotation.z = wing.side * (0.06 + flap);
@@ -661,7 +670,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const reactingToHit = animal.hurtTimer > 0;
     if (animal.body) {
       animal.body.position.y = animal.bodyRestY + bob * (animal.kind === 'hare' ? 0.35 : 0.55);
-      animal.body.rotation.x = reactingToHit ? -0.12 : moving
+      const kickProgress = animal.kind === 'deer' && animal.kickAnimationTimer > 0
+        ? Math.sin((1 - animal.kickAnimationTimer / 0.56) * Math.PI)
+        : 0;
+      animal.body.rotation.x = reactingToHit ? -0.12 : kickProgress > 0.02 ? 0.13 : moving
         ? Math.sin(animal.phase * 2) * (animal.kind === 'hare' ? 0.11 : 0.035)
         : Math.sin(animal.phase * 0.55) * 0.018;
       animal.body.rotation.z = moving
@@ -672,7 +684,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     if (animal.head) {
       const grazing = animal.state === 'eat' || animal.state === 'graze';
       const headDip = grazing ? 0.48 : Math.sin(animal.phase * (moving ? 1.6 : 0.7)) * (moving ? 0.055 : 0.035);
-      animal.head.rotation.x = reactingToHit ? -0.20 : headDip;
+      const kickProgress = animal.kind === 'deer' && animal.kickAnimationTimer > 0
+        ? Math.sin((1 - animal.kickAnimationTimer / 0.56) * Math.PI)
+        : 0;
+      animal.head.rotation.x = reactingToHit ? -0.20 : kickProgress > 0.02 ? -0.32 : headDip;
       animal.head.rotation.y = Math.sin(animal.phase * 0.42) * (moving ? 0.035 : 0.09);
     }
 
@@ -688,15 +703,47 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
     for (const ear of animal.ears) {
       const twitch = Math.sin(animal.phase * 1.4 + ear.side) * 0.035;
-      ear.pivot.rotation.z = ear.side * (twitch + (animal.state === 'flee' ? -0.12 : 0));
+      ear.pivot.rotation.z = ear.side * (twitch +
+        (animal.state === 'flee' || animal.state === 'panic' ? -0.12 : 0));
       if (animal.kind === 'hare') {
         ear.pivot.rotation.x = Math.sin(animal.phase * 0.7 + ear.side) * (moving ? 0.06 : 0.12);
       }
     }
   }
 
+  function updatePanic(animal, dt, playerX, playerZ) {
+    animal.panicTimer = Math.max(0, animal.panicTimer - dt);
+    animal.panicRetargetTimer -= dt;
+    if (animal.panicRetargetTimer <= 0) {
+      const awayX = animal.x - playerX;
+      const awayZ = animal.z - playerZ;
+      const awayAngle = Math.atan2(awayX, awayZ);
+      const zigzag = (Math.random() - 0.5) * 1.55;
+      const angle = awayAngle + zigzag;
+      const distance = 12 + Math.random() * 10;
+      animal.targetX = animal.x + Math.sin(angle) * distance;
+      animal.targetZ = animal.z + Math.cos(angle) * distance;
+      animal.panicRetargetTimer = 0.10 + Math.random() * 0.16;
+    }
+    animal.state = 'panic';
+    const speed = SPECIES[animal.kind].run * 3;
+    const arrived = moveToward(animal, animal.targetX, animal.targetZ, speed, dt);
+    if (arrived) animal.panicRetargetTimer = 0;
+    animateModel(animal, dt, !arrived, speed);
+    if (animal.panicTimer <= 0) {
+      animal.state = 'flee';
+      animal.fleeTimer = Math.max(animal.fleeTimer, 0.8);
+    }
+  }
+
   function updatePrey(animal, dt, playerX, playerZ) {
     const info = SPECIES[animal.kind];
+    if (animal.kind === 'deer' && animal.kickAnimationTimer > 0) {
+      animal.kickAnimationTimer = Math.max(0, animal.kickAnimationTimer - dt);
+      animal.state = 'kick';
+      animateModel(animal, dt, false, 0);
+      return;
+    }
     let threat = null;
     let threatDistance = Infinity;
     for (const candidate of animals) {
@@ -709,6 +756,16 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     }
 
     const playerDistance = Math.hypot(playerX - animal.x, playerZ - animal.z);
+    if (animal.kind === 'deer' && player.mode !== 'fly' && !player.swimming &&
+      playerDistance < 1.75 && animal.kickCooldownTimer <= 0) {
+      animal.kickCooldownTimer = 4.6;
+      animal.kickAnimationTimer = 0.56;
+      animal.state = 'kick';
+      damagePlayer('deer', 0.5, animal.x, animal.z);
+      hud.toast('Олень ударил копытом: потеряно половина сердца!');
+      animateModel(animal, dt, false, 0);
+      return;
+    }
     let fleeing = false;
     let fleeX = 0, fleeZ = 0;
     if (threat && threatDistance < (animal.kind === 'bird' ? 32 : 25)) {
@@ -748,13 +805,23 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     animateModel(animal, dt, !arrived, speed);
   }
 
-  function damagePlayer(source = 'wolf') {
+  function damagePlayer(source = 'wolf', damage = 1, sourceX = null, sourceZ = null) {
     if (biteCooldown > 0 || invulnerable > 0) return false;
     biteCooldown = source === 'hunger' ? 1.0 : 1.45;
     invulnerable = 0.8;
-    health = Math.max(0, health - 1);
+    const hitDamage = Number.isFinite(Number(damage))
+      ? THREE.MathUtils.clamp(Number(damage), 0.5, 2)
+      : 1;
+    health = Math.max(0, Math.round((health - hitDamage) * 2) / 2);
     options.onDamage?.(source);
     player.triggerHurtAnimation?.();
+    if (source !== 'hunger') {
+      player.applyKnockback?.(
+        sourceX, sourceZ,
+        source === 'deer' ? 10.2 : 7.8,
+        source === 'deer' ? 4.0 : 3.0
+      );
+    }
     hud.setHealth?.(health, MAX_HEALTH, true);
     if (health <= 0) {
       player.setMode('walk');
@@ -767,6 +834,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
         : 'Волк загнал вас. Вы очнулись возле дома.');
     } else if (source === 'hunger') {
       hud.toast('Голод ослабляет вас. Найдите еду!');
+    } else if (source === 'deer') {
+      hud.toast('Олень оттолкнул вас копытом. −0,5 сердца.');
     } else {
       hud.toast('Волк укусил вас. Уходите от него!');
     }
@@ -792,7 +861,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
     if (closeToPlayer && wolf.attackTimer <= 0) {
       wolf.attackTimer = 1.65;
-      damagePlayer();
+      damagePlayer('wolf', 1, wolf.x, wolf.z);
     }
 
     if (wolf.energy <= 0) {
@@ -860,6 +929,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
       animal.hitInvulnerableTimer = Math.max(0, animal.hitInvulnerableTimer - dt);
       animal.hitFlashTimer = Math.max(0, animal.hitFlashTimer - dt);
+      animal.kickCooldownTimer = Math.max(0, animal.kickCooldownTimer - dt);
       if (animal.hitFlashTimer <= 0 && animal.hitOriginalMaterials?.length) {
         setAnimalHitFlash(animal, false);
       }
@@ -897,6 +967,11 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
         continue;
       }
       animal.hurtTimer = 0;
+
+      if (animal.panicTimer > 0) {
+        updatePanic(animal, dt, playerX, playerZ);
+        continue;
+      }
 
       const distance = Math.hypot(animal.x - playerX, animal.z - playerZ);
       if (distance > 360) {
@@ -937,7 +1012,9 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
   function restoreState(state) {
     const value = Number(state?.health);
-    health = Number.isFinite(value) ? THREE.MathUtils.clamp(Math.round(value), 0, MAX_HEALTH) : MAX_HEALTH;
+    health = Number.isFinite(value)
+      ? THREE.MathUtils.clamp(Math.round(value * 2) / 2, 0, MAX_HEALTH)
+      : MAX_HEALTH;
     if (health <= 0) health = MAX_HEALTH;
     hud.setHealth?.(health, MAX_HEALTH, false);
   }
