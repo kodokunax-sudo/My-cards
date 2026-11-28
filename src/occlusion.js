@@ -38,17 +38,21 @@ export function createOcclusionCuller(renderer, scene, camera) {
     typeof gl.getQueryParameter === 'function');
 
   const candidates = [];
-  scene.traverse((object) => {
-    if (!object.isMesh || !object.userData?.occlusionCandidate ||
-      !object.geometry || object.frustumCulled === false) return;
+  const candidateByMesh = new Map();
+  let disposed = false;
+  let enabled = supported;
+
+  function register(object) {
+    if (!object?.isMesh || !object.userData?.occlusionCandidate ||
+      !object.geometry || object.frustumCulled === false || candidateByMesh.has(object)) return false;
 
     if (object.isInstancedMesh) object.computeBoundingSphere();
     else if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere();
 
     const bounds = object.boundingSphere || object.geometry.boundingSphere;
-    if (!bounds) return;
+    if (!bounds) return false;
 
-    candidates.push({
+    const candidate = {
       mesh: object,
       baseVisible: object.visible,
       sphere: new THREE.Sphere(),
@@ -61,8 +65,31 @@ export function createOcclusionCuller(renderer, scene, camera) {
       lastResultAt: 0,
       resultPosition: new THREE.Vector3(),
       resultQuaternion: new THREE.Quaternion(),
-    });
-  });
+    };
+    candidates.push(candidate);
+    candidateByMesh.set(object, candidate);
+    if (!disposed) enabled = supported && candidates.length > 0;
+    return true;
+  }
+
+  function unregister(object) {
+    const candidate = candidateByMesh.get(object);
+    if (!candidate) return false;
+    candidate.mesh.visible = candidate.baseVisible;
+    if (candidate.query) {
+      try { gl.deleteQuery(candidate.query); } catch (error) { /* context may be lost */ }
+    }
+    candidate.query = null;
+    candidate.pending = false;
+    candidateByMesh.delete(object);
+    const index = candidates.indexOf(candidate);
+    if (index >= 0) candidates.splice(index, 1);
+    activeCandidates = activeCandidates.filter((entry) => entry !== candidate);
+    if (!candidates.length) enabled = false;
+    return true;
+  }
+
+  scene.traverse(register);
 
   const depthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.BasicDepthPacking,
@@ -93,8 +120,6 @@ export function createOcclusionCuller(renderer, scene, camera) {
   let lastCameraAspect = camera.aspect;
   let lastCameraFov = camera.fov;
   let hasCameraSnapshot = false;
-  let disposed = false;
-  let enabled = supported && candidates.length > 0;
 
   const projectionMatrix = new THREE.Matrix4();
   const frustum = new THREE.Frustum();
@@ -426,6 +451,8 @@ export function createOcclusionCuller(renderer, scene, camera) {
     },
     update,
     restore,
+    register,
+    unregister,
     dispose,
   };
 }
