@@ -3050,6 +3050,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   window.addEventListener('blur', () => { mouseHeld = false; miningArmedForHold = false; resetGroundMining(); });
 
   function update(dt) {
+    world.digging?.update?.(dt);
     messageCooldown = Math.max(0, messageCooldown - dt);
     const showSleepButton = nearBed() && !panelOpen && !moderatorOpen &&
       player.mode === 'walk' && !player.swimming;
