@@ -228,8 +228,38 @@ export function generateTerrainChunkData(options) {
     }
   }
   if (!indices.length) return null;
+
+  // Match BufferGeometry.computeVertexNormals() on the main thread, but do
+  // the triangle accumulation in the worker so mesh assembly stays light.
+  const normals = new Float32Array(positions.length);
+  for (let i = 0; i < normalIndices.length; i += 3) {
+    const ia = normalIndices[i] * 3;
+    const ib = normalIndices[i + 1] * 3;
+    const ic = normalIndices[i + 2] * 3;
+    const abx = positions[ia] - positions[ib];
+    const aby = positions[ia + 1] - positions[ib + 1];
+    const abz = positions[ia + 2] - positions[ib + 2];
+    const cbx = positions[ic] - positions[ib];
+    const cby = positions[ic + 1] - positions[ib + 1];
+    const cbz = positions[ic + 2] - positions[ib + 2];
+    const nx = cby * abz - cbz * aby;
+    const ny = cbz * abx - cbx * abz;
+    const nz = cbx * aby - cby * abx;
+    for (const index of [ia, ib, ic]) {
+      normals[index] += nx;
+      normals[index + 1] += ny;
+      normals[index + 2] += nz;
+    }
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    normals[i] /= length;
+    normals[i + 1] /= length;
+    normals[i + 2] /= length;
+  }
+
   return {
-    positions, colors, uvs,
+    positions, colors, uvs, normals,
     normalIndices: Uint16Array.from(normalIndices),
     indices: Uint16Array.from(indices),
     lowIndices: Uint16Array.from(lowIndices),
