@@ -628,7 +628,6 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
       // substep difference turn a climbable hillside into a missing floor.
       const horizontalStep = Math.hypot(dx, dz);
       const allowedRise = Math.max(STEP_UP, horizontalStep * 2.2 + 0.24);
-      const allowedDrop = Math.max(MAX_STEP_DOWN, horizontalStep * 4.0 + 0.35);
       const heightDelta = nextFeet - feetY;
       if (heightDelta > allowedRise) return false;
 
