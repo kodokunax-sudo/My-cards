@@ -90,6 +90,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
   }
 
   scene.traverse(register);
+  enabled = supported && candidates.length > 0;
 
   const depthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.BasicDepthPacking,
