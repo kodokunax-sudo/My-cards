@@ -4,6 +4,8 @@ const CELL_SIZE = 1.8;
 const BLOCK_HEIGHT = 1.35;
 const CHUNK_CELLS = 8;
 const MAX_DEPTH = 8;
+const DIG_MAP_SIZE = 256;
+const DIG_MAP_GROUP = 8;
 
 const topMaterial = new THREE.MeshStandardMaterial({
   vertexColors: true,
@@ -37,6 +39,19 @@ function hash(ix, iz) {
 
 export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
   const depths = new Map();
+  const mapPixels = new Uint8Array(DIG_MAP_SIZE * DIG_MAP_SIZE * 4);
+  const mapTexture = new THREE.DataTexture(
+    mapPixels, DIG_MAP_SIZE, DIG_MAP_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType
+  );
+  mapTexture.magFilter = THREE.NearestFilter;
+  mapTexture.minFilter = THREE.NearestFilter;
+  mapTexture.generateMipmaps = false;
+  mapTexture.flipY = false;
+  mapTexture.colorSpace = THREE.NoColorSpace;
+  mapTexture.needsUpdate = true;
+  let mapOriginX = 0;
+  let mapOriginZ = 0;
+  let terrainMaterial = null;
   const patchMeshes = new Map();
   const crackMaterial = new THREE.LineBasicMaterial({
     color: 0x29251e,
@@ -47,6 +62,52 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
   let crackMesh = null;
   let crackKey = '';
   let crackStage = -1;
+
+  function mapPixelIndex(ix, iz) {
+    const x = ix - mapOriginX;
+    const z = iz - mapOriginZ;
+    if (x < 0 || z < 0 || x >= DIG_MAP_SIZE || z >= DIG_MAP_SIZE) return -1;
+    return (z * DIG_MAP_SIZE + x) * 4;
+  }
+
+  function publishMap() {
+    terrainMaterial?.userData?.setDigMap?.(
+      mapTexture, mapOriginX, mapOriginZ, DIG_MAP_SIZE, CELL_SIZE
+    );
+  }
+
+  function rebuildMapPixels() {
+    mapPixels.fill(0);
+    for (const [key, depth] of depths) {
+      if (!depth) continue;
+      const [ix, iz] = key.split(',').map(Number);
+      const offset = mapPixelIndex(ix, iz);
+      if (offset < 0) continue;
+      mapPixels[offset] = 255;
+      mapPixels[offset + 3] = 255;
+    }
+    mapTexture.needsUpdate = true;
+  }
+
+  function syncMapCenter(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const ix = Math.floor(x / CELL_SIZE);
+    const iz = Math.floor(z / CELL_SIZE);
+    const nextX = Math.floor(ix / DIG_MAP_GROUP) * DIG_MAP_GROUP -
+      DIG_MAP_SIZE / 2 + DIG_MAP_GROUP / 2;
+    const nextZ = Math.floor(iz / DIG_MAP_GROUP) * DIG_MAP_GROUP -
+      DIG_MAP_SIZE / 2 + DIG_MAP_GROUP / 2;
+    if (nextX === mapOriginX && nextZ === mapOriginZ) return;
+    mapOriginX = nextX;
+    mapOriginZ = nextZ;
+    rebuildMapPixels();
+    publishMap();
+  }
+
+  function setTerrainMaterial(material) {
+    terrainMaterial = material || null;
+    publishMap();
+  }
 
   function depthAt(ix, iz) {
     return depths.get(cellKey(ix, iz)) || 0;
@@ -253,6 +314,12 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
 
     const nextDepth = currentDepth + 1;
     depths.set(cellKey(cell.ix, cell.iz), nextDepth);
+    const mapOffset = mapPixelIndex(cell.ix, cell.iz);
+    if (mapOffset >= 0) {
+      mapPixels[mapOffset] = 255;
+      mapPixels[mapOffset + 3] = 255;
+      mapTexture.needsUpdate = true;
+    }
     const [px, pz] = patchKey(cell.ix, cell.iz).split(',').map(Number);
     rebuildPatch(px, pz);
     clearCrack();
@@ -261,6 +328,7 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
 
   function restore(entries) {
     depths.clear();
+    mapPixels.fill(0);
     for (const mesh of patchMeshes.values()) {
       scene.remove(mesh);
       mesh.geometry.dispose();
@@ -283,6 +351,8 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
       depths.set(cellKey(ix, iz), depth);
       affectedPatches.add(patchKey(ix, iz));
     }
+    rebuildMapPixels();
+    publishMap();
     for (const key of affectedPatches) {
       const [px, pz] = key.split(',').map(Number);
       rebuildPatch(px, pz);
@@ -291,6 +361,8 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
 
   return {
     cellAt,
+    syncMapCenter,
+    setTerrainMaterial,
     depthAt(x, z) {
       return depthAt(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE));
     },
