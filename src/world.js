@@ -2235,7 +2235,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     // Keep the fountain, water, road, bridge and tree roots protected, but let
     // players dig near the starting house instead of blocking a 92m radius.
     if (Math.hypot(x, z) < 285) return false;
-    if (Math.hypot(x + 1600, z - 900) < 20) return false;
+    if (Math.hypot(x + 1600, z - 900) < 14) return false;
     if (pointInReservedArea(x, z, routePoints)) return false;
     const main = mainRiverStation(x, z);
     if (main.distance < mainRiverHalfWidth(main.station) * RIVER_WATER_WIDTH_SCALE + 2.5) return false;
