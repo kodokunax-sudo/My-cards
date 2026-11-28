@@ -7,6 +7,7 @@ import {
   POOL_RADIUS, POOL_BOTTOM_Y, WATER_Y, GRASS_RADIUS, PLAZA_RADIUS,
 } from './config.js';
 
+const TERRAIN_WORKER_PROTOCOL = 2;
 const TAU = Math.PI * 2;
 const HILLS = [
   [-3050, -1950, 760, 78], [2380, -2380, 820, 108],
@@ -584,7 +585,6 @@ function createTerrainMaterial() {
 }
 
 function createRenderedTerrainSampler(heightAt) {
-  const TERRAIN_WORKER_PROTOCOL = 2;
   const chunksPerAxis = 14;
   const cellsPerChunk = 64;
   const step = (GRASS_RADIUS * 2) / (chunksPerAxis * cellsPerChunk);
