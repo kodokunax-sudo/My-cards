@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 
-const DEPTH_HEIGHT = 180;
-const MIN_REFRESH_MS = 120;
 const MIN_PROJECTED_RADIUS = 2.5;
 const PROXY_PADDING = 1.12;
 
