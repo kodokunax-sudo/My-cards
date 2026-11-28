@@ -193,12 +193,15 @@ export function createDigging(scene, baseHeightAt, canDigAt = () => true) {
         const variation = 0.88 + hash(ix, iz) * 0.22;
         const grassColor = [0.30 * variation, 0.43 * variation, 0.22 * variation];
 
-        // Every cell has its own connected square top. Digging lowers the
-        // selected cell by one block and exposes the shared vertical edges.
-        appendQuad(positions, colors, indices, [
-          [x0, y00, z0], [x1, y10, z0],
-          [x0, y01, z1], [x1, y11, z1],
-        ], grassColor);
+        // Only excavated cells receive a new floor surface. Undug terrain
+        // remains the original seamless landscape instead of becoming a
+        // visible checkerboard after the first block is mined.
+        if (depth > 0) {
+          appendQuad(positions, colors, indices, [
+            [x0, y00, z0], [x1, y10, z0],
+            [x0, y01, z1], [x1, y11, z1],
+          ], grassColor);
+        }
 
         const edge = (neighborDepth, a, b, na, nb, salt) => {
           if (depth <= neighborDepth) return;
