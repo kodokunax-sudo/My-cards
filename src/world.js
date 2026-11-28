@@ -938,12 +938,29 @@ function createTerrain(scene, heightAt, renderables, streamer) {
             if (!cellIsVisible(ix + subX, iz + subZ)) { valid = false; break; }
           }
         }
-        if (!valid) continue;
-        const a = iz * side + ix;
-        const b = a + 2;
-        const c = a + side * 2;
-        const d = c + 2;
-        lowIndices.push(a, c, b, b, c, d);
+        if (valid) {
+          const a = iz * side + ix;
+          const b = a + 2;
+          const c = a + side * 2;
+          const d = c + 2;
+          lowIndices.push(a, c, b, b, c, d);
+          continue;
+        }
+
+        // Preserve the detailed triangles along the circular pool and world
+        // boundary. A coarse quad is only used when all four source cells exist.
+        for (let subZ = 0; subZ < 2; subZ++) {
+          for (let subX = 0; subX < 2; subX++) {
+            const cellX = ix + subX;
+            const cellZ = iz + subZ;
+            if (!cellIsVisible(cellX, cellZ)) continue;
+            const a = cellZ * side + cellX;
+            const b = a + 1;
+            const c = a + side;
+            const d = c + 1;
+            lowIndices.push(a, c, b, b, c, d);
+          }
+        }
       }
     }
 
