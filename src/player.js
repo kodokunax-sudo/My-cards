@@ -11,7 +11,7 @@ const FLY_FAST = 34.0;
 const FLY_BOOST_RAMP_SECONDS = 3.0;
 const FLY_BOOST_MAX_MULTIPLIER = 3.0;
 const BODY_RADIUS = 0.34;
-const STEP_UP = 1.4;
+const STEP_UP = 0.48;
 const MAX_STEP_DOWN = 3.0;
 const JUMP_SPEED = 6.4;
 const AIR_CONTROL = 5.0;
@@ -630,7 +630,19 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
       const allowedRise = Math.max(STEP_UP, horizontalStep * 2.2 + 0.24);
       const allowedDrop = Math.max(MAX_STEP_DOWN, horizontalStep * 4.0 + 0.35);
       const heightDelta = nextFeet - feetY;
-      if (heightDelta > allowedRise || heightDelta < -allowedDrop) return false;
+      if (heightDelta > allowedRise) return false;
+
+      // A mined block is a real drop, not a walkable step. Let the player
+      // cross the lip and fall under gravity instead of snapping feetY down.
+      // This also allows walking into pits deeper than MAX_STEP_DOWN.
+      if (heightDelta < -0.58) {
+        if (physics.isBlocked(nx, feetY, nz, BODY_RADIUS, PLAYER_HEIGHT)) return false;
+        camera.position.x = nx;
+        camera.position.z = nz;
+        grounded = false;
+        velocity.y = Math.min(velocity.y, 0);
+        return true;
+      }
     }
 
     if (physics.isBlocked(nx, nextFeet, nz, BODY_RADIUS, PLAYER_HEIGHT)) return false;
@@ -1015,9 +1027,26 @@ export function createPlayer(camera, domElement, physics, worldInfo, onModeChang
     } else {
       const floor = physics.groundAt(camera.position.x, camera.position.z, feetY, STEP_UP, MAX_STEP_DOWN);
       const terrainFloor = physics.terrainAt?.(camera.position.x, camera.position.z);
-      if (floor !== null) feetY = floor;
-      else if (Number.isFinite(terrainFloor) && Math.abs(terrainFloor - feetY) < 3.8) feetY = terrainFloor;
-      velocity.y = 0;
+      const supportFloor = floor !== null ? floor : terrainFloor;
+
+      if (Number.isFinite(supportFloor)) {
+        const heightDelta = supportFloor - feetY;
+        if (heightDelta < -0.58) {
+          // No magnetic snapping to the lower floor: transition to airborne
+          // movement and let gravity carry the player into the excavated cell.
+          grounded = false;
+          velocity.y = Math.min(velocity.y, 0);
+        } else if (heightDelta <= STEP_UP + 0.05) {
+          feetY = supportFloor;
+          velocity.y = 0;
+        } else {
+          // Never teleport the capsule upward onto a higher block or ledge.
+          velocity.y = 0;
+        }
+      } else {
+        grounded = false;
+        velocity.y = Math.min(velocity.y, 0);
+      }
     }
 
     if (feetY < -40) {
