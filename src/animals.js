@@ -424,6 +424,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       knockbackVelocityY: 0,
       knockbackVelocityZ: 0,
       animationAccumulator: 0,
+      aiAccumulator: 0,
     });
     const animal = animals[animals.length - 1];
     animal.root.traverse((object) => {
@@ -1100,6 +1101,21 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       const launchGroundY = world.heightAt(animal.x, animal.z);
       const isStillAirborne = Number.isFinite(launchGroundY) &&
         (animal.knockbackVelocityY > 0 || animal.y > launchGroundY + 0.035);
+      const distanceToPlayer = Math.hypot(animal.x - playerX, animal.z - playerZ);
+      let animalDt = dt;
+
+      // Keep reactions, knockback and nearby wildlife at full frame rate.
+      // Distant idle wildlife runs its decision/movement logic at 30Hz or 9Hz.
+      if (animal.hitStunTimer <= 0 && !isStillAirborne && animal.panicTimer <= 0) {
+        const aiInterval = distanceToPlayer < 48 ? 0 : distanceToPlayer < 125 ? 0.035 : 0.11;
+        if (aiInterval > 0) {
+          animal.aiAccumulator += dt;
+          if (animal.aiAccumulator < aiInterval) continue;
+          animalDt = animal.aiAccumulator;
+          animal.aiAccumulator = 0;
+        }
+      }
+
       if (animal.hitStunTimer > 0 || isStillAirborne) {
         const nextX = animal.x + animal.knockbackVelocityX * dt;
         const nextZ = animal.z + animal.knockbackVelocityZ * dt;
@@ -1144,22 +1160,21 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
       animal.hurtTimer = 0;
 
       if (animal.kind === 'bird') {
-        updateBird(animal, dt, playerX, playerZ);
+        updateBird(animal, animalDt, playerX, playerZ);
         continue;
       }
 
       if (animal.panicTimer > 0) {
-        updatePanic(animal, dt, playerX, playerZ);
+        updatePanic(animal, animalDt, playerX, playerZ);
         continue;
       }
 
-      const distance = Math.hypot(animal.x - playerX, animal.z - playerZ);
-      if (distance > 360) {
+      if (distanceToPlayer > 360) {
         removeAnimal(animal);
         continue;
       }
-      if (animal.kind === 'wolf') updateWolf(animal, dt, playerX, playerZ);
-      else updatePrey(animal, dt, playerX, playerZ);
+      if (animal.kind === 'wolf') updateWolf(animal, animalDt, playerX, playerZ);
+      else updatePrey(animal, animalDt, playerX, playerZ);
     }
 
     populationTimer -= dt;
