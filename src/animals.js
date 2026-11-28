@@ -10,7 +10,7 @@ const SPECIES = {
   deer: { name: 'Олень', radius: 0.52, height: 2.05, walk: 0.9, run: 4.6, flee: 8.0, hp: 20, meat: 4 },
   boar: { name: 'Кабан', radius: 0.58, height: 1.2, walk: 0.75, run: 3.2, flee: 5.0, hp: 25, meat: 3 },
   bird: { name: 'Лесная птица', radius: 0.27, height: 0.85, walk: 2.2, run: 6.2, flee: 18, hp: 5, meat: 1 },
-  sheep: { name: 'Овца', radius: 0.50, height: 1.28, walk: 0.82, run: 4.1, flee: 8.5, hp: 15, meat: 2 },
+  sheep: { name: 'Овца', radius: 0.50, height: 1.28, walk: 0.82, run: 4.8, flee: 26, hp: 15, meat: 2 },
   wolf: { name: 'Волк', radius: 0.48, height: 1.65, walk: 1.0, run: 6.1, flee: 0, hp: 25, meat: 2 },
 };
 
@@ -576,9 +576,9 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     const awayX = animal.x - camera.position.x;
     const awayZ = animal.z - camera.position.z;
     const awayLength = Math.hypot(awayX, awayZ) || 1;
-    animal.knockbackVelocityX = (awayX / awayLength) * 9.0;
-    animal.knockbackVelocityY = 2.8;
-    animal.knockbackVelocityZ = (awayZ / awayLength) * 9.0;
+    animal.knockbackVelocityX = (awayX / awayLength) * 12.5;
+    animal.knockbackVelocityY = animal.kind === 'bird' ? 8.0 : 9.2;
+    animal.knockbackVelocityZ = (awayZ / awayLength) * 12.5;
 
     if (animal.hp > 0) {
       return { dead: false, hp: animal.hp, name: animal.name, meat: 0 };
@@ -791,7 +791,7 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
     }
 
     const playerDistance = Math.hypot(playerX - animal.x, playerZ - animal.z);
-    const playerThreat = player.mode !== 'fly' && playerDistance < 18;
+    const playerThreat = player.mode !== 'fly' && playerDistance < 32;
     const dangerX = danger && dangerDistance < 30 ? danger.x : playerX;
     const dangerZ = danger && dangerDistance < 30 ? danger.z : playerZ;
     const hasThreat = (danger && dangerDistance < 30) || playerThreat;
@@ -1052,7 +1052,10 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
       animal.hitStunTimer = Math.max(0, animal.hitStunTimer - dt);
       animal.hurtTimer = animal.hitStunTimer;
-      if (animal.hitStunTimer > 0) {
+      const launchGroundY = world.heightAt(animal.x, animal.z);
+      const isStillAirborne = Number.isFinite(launchGroundY) &&
+        (animal.knockbackVelocityY > 0 || animal.y > launchGroundY + 0.035);
+      if (animal.hitStunTimer > 0 || isStillAirborne) {
         const nextX = animal.x + animal.knockbackVelocityX * dt;
         const nextZ = animal.z + animal.knockbackVelocityZ * dt;
         const groundY = world.heightAt(nextX, nextZ);
@@ -1062,20 +1065,31 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
           )
           : null;
         if (Number.isFinite(groundY) && !world.getWaterRegionAt?.(nextX, nextZ) && !blocked?.blocked) {
-          animal.x = nextX;
-          animal.z = nextZ;
+          if (animal.hitStunTimer > 0) {
+            animal.x = nextX;
+            animal.z = nextZ;
+          } else {
+            animal.knockbackVelocityX = 0;
+            animal.knockbackVelocityZ = 0;
+          }
           animal.knockbackVelocityY -= 9.8 * dt;
           const airborneY = animal.y + animal.knockbackVelocityY * dt;
           animal.y = Math.max(groundY, airborneY);
-          if (airborneY <= groundY && animal.knockbackVelocityY < 0) animal.knockbackVelocityY = 0;
-          animal.root.position.set(nextX, animal.y, nextZ);
-          animal.root.rotation.y = Math.atan2(animal.knockbackVelocityX, animal.knockbackVelocityZ);
+          if (airborneY <= groundY && animal.knockbackVelocityY < 0) {
+            animal.y = groundY;
+            animal.knockbackVelocityY = 0;
+          }
+          animal.root.position.set(animal.x, animal.y, animal.z);
+          if (animal.hitStunTimer > 0) {
+            animal.root.rotation.y = Math.atan2(animal.knockbackVelocityX, animal.knockbackVelocityZ);
+          }
         } else {
           animal.knockbackVelocityX = 0;
           animal.knockbackVelocityY = 0;
           animal.knockbackVelocityZ = 0;
+          if (Number.isFinite(groundY)) animal.y = groundY;
         }
-        const drag = Math.exp(-5.4 * dt);
+        const drag = Math.exp(-4.2 * dt);
         animal.knockbackVelocityX *= drag;
         animal.knockbackVelocityZ *= drag;
         const knockbackSpeed = Math.hypot(animal.knockbackVelocityX, animal.knockbackVelocityZ);
