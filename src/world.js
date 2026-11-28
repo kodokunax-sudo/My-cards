@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDigging } from './digging.js';
 import { configureDynamicInstanceBuffer, queueInstanceBufferRange, flushInstanceBuffer, interleaveStaticGeometryVBO } from './gpu-buffers.js';
 import {
   POOL_RADIUS, POOL_BOTTOM_Y, WATER_Y, GRASS_RADIUS, PLAZA_RADIUS,
@@ -2198,6 +2199,10 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     return Number.isFinite(heightAt(x, z));
   };
 
+  const canDigAt = (x, z) => canSpawnResourceAt(x, z, 2.5);
+  const digging = createDigging(scene, heightAt, canDigAt);
+  const digAwareHeightAt = (x, z) => digging.heightAt(x, z);
+
   // Prebuild every terrain/river chunk inside the initial 1.48km bubble,
   // plus a 3x3 neighborhood of forest, ground cover and rocks. Nothing else
   // is generated until the player moves toward the edge of this bubble.
@@ -2222,8 +2227,10 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     renderables,
     route: road,
     bridge,
-    heightAt,
+    heightAt: digAwareHeightAt,
     canSpawnResourceAt,
+    canDigAt,
+    digging,
     update(time, playerPosition = { x: -1600, z: 900 }) {
       river.waterMaterial.userData.setTime(time);
       tributary.waterMaterial.userData.setTime(time);
