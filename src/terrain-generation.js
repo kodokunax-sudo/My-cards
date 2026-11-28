@@ -245,11 +245,9 @@ export function generateTerrainChunkData(options) {
     const nx = cby * abz - cbz * aby;
     const ny = cbz * abx - cbx * abz;
     const nz = cbx * aby - cby * abx;
-    for (const index of [ia, ib, ic]) {
-      normals[index] += nx;
-      normals[index + 1] += ny;
-      normals[index + 2] += nz;
-    }
+    normals[ia] += nx; normals[ia + 1] += ny; normals[ia + 2] += nz;
+    normals[ib] += nx; normals[ib + 1] += ny; normals[ib + 2] += nz;
+    normals[ic] += nx; normals[ic + 1] += ny; normals[ic + 2] += nz;
   }
   for (let i = 0; i < normals.length; i += 3) {
     const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
@@ -260,7 +258,6 @@ export function generateTerrainChunkData(options) {
 
   return {
     positions, colors, uvs, normals,
-    normalIndices: Uint16Array.from(normalIndices),
     indices: Uint16Array.from(indices),
     lowIndices: Uint16Array.from(lowIndices),
     centerX: originX + chunkSize * 0.5,
