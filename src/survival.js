@@ -47,14 +47,14 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let starvationDamageTimer = 0;
   const lastRecoveryPosition = camera.position.clone();
   const inventory = {
-    logs: 0, planks: 0, sticks: 0, stone: 0,
+    logs: 0, planks: 0, sticks: 0, stone: 0, dirt: 0,
     branch: 0, fiber: 0, leaves: 0, sharpShard: 0, rope: 0, handle: 0,
     stoneWedge: 0, bark: 0, ironScrap: 0, ironOre: 0, ironIngot: 0, metalFastener: 0, rawMeat: 0,
     woodAxe: false, woodPickaxe: false, stoneAxe: false, stonePickaxe: false,
     ironAxe: false, ironPickaxe: false, wool: 0,
   };
   const RESOURCE_IDS = [
-    'logs', 'planks', 'sticks', 'stone',
+    'logs', 'planks', 'sticks', 'stone', 'dirt',
     'branch', 'fiber', 'leaves', 'sharpShard', 'rope', 'handle',
     'stoneWedge', 'bark', 'ironScrap', 'ironOre', 'ironIngot', 'metalFastener', 'rawMeat', 'wool',
   ];
@@ -139,6 +139,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   for (const entry of savedRockIds) world.rocks.removeById(entry);
   const savedShrubs = saved && Array.isArray(saved.depletedShrubs) ? saved.depletedShrubs : [];
   world.groundCover?.restoreDepleted?.(savedShrubs);
+  world.digging?.restore?.(Array.isArray(saved?.dugGround) ? saved.dugGround : []);
   const savedDamagedTrees = saved && Array.isArray(saved.damagedTrees) ? saved.damagedTrees : [];
   for (const entry of savedDamagedTrees) world.forests.setHealthById?.(entry);
   const savedDamagedRocks = saved && Array.isArray(saved.damagedRocks) ? saved.damagedRocks : [];
@@ -181,6 +182,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         depletedTrees: world.forests.depletedIds || world.forests.trees.filter((tree) => tree.removed).map((tree) => tree.id),
         depletedRocks: world.rocks.depletedIds || [],
         depletedShrubs: world.groundCover?.depletedIds || [],
+        dugGround: world.digging?.serialize?.() || [],
         damagedTrees: world.forests.damagedTrees || [],
         damagedRocks: world.rocks.damagedIds || [],
         damagedShrubs: world.groundCover?.damagedIds || [],
@@ -1585,7 +1587,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     ironPickaxe: 'Железная кирка',
   };
   const itemNames = {
-    logs: 'Древесина', planks: 'Грубые доски', sticks: 'Палки', stone: 'Крупный камень',
+    logs: 'Древесина', planks: 'Грубые доски', sticks: 'Палки', stone: 'Крупный камень', dirt: 'Грунт',
     branch: 'Толстая ветка', fiber: 'Растительные волокна', leaves: 'Листья',
     sharpShard: 'Острый каменный осколок', rope: 'Верёвка', handle: 'Деревянная рукоятка',
     stoneWedge: 'Каменный клин', bark: 'Кора',
@@ -1682,6 +1684,48 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   let messageCooldown = 0;
   const raycaster = new THREE.Raycaster();
   const center = new THREE.Vector2(0, 0);
+  let miningCellId = '';
+  let miningProgress = 0;
+  let miningBlockActive = false;
+  let miningAnimationTimer = 0;
+  let miningTargetCheckTimer = 0;
+  let miningInventoryNotice = false;
+  let miningDepthNotice = false;
+  let activeGroundCell = null;
+
+  const miningIndicator = document.createElement('div');
+  miningIndicator.className = 'digging-progress';
+  miningIndicator.hidden = true;
+  const miningTitle = document.createElement('span');
+  miningTitle.textContent = 'КОПАНИЕ ГРУНТА';
+  const miningTrack = document.createElement('div');
+  miningTrack.className = 'digging-progress-track';
+  const miningFill = document.createElement('i');
+  miningTrack.appendChild(miningFill);
+  const miningPercent = document.createElement('b');
+  miningPercent.textContent = '0%';
+  miningIndicator.append(miningTitle, miningTrack, miningPercent);
+  document.body.appendChild(miningIndicator);
+
+  function renderMiningProgress(progress, label = 'КОПАНИЕ ГРУНТА') {
+    miningIndicator.hidden = false;
+    miningTitle.textContent = label;
+    const percent = Math.round(THREE.MathUtils.clamp(progress, 0, 1) * 100);
+    miningFill.style.width = percent + '%';
+    miningPercent.textContent = percent + '%';
+  }
+
+  function resetGroundMining() {
+    if (miningCellId) world.digging?.clearCrack?.();
+    miningCellId = '';
+    miningProgress = 0;
+    miningBlockActive = false;
+    miningAnimationTimer = 0;
+    miningInventoryNotice = false;
+    miningDepthNotice = false;
+    activeGroundCell = null;
+    miningIndicator.hidden = true;
+  }
 
   function nearWorkbench() {
     return !!workbench && Math.hypot(camera.position.x - workbench.x, camera.position.z - workbench.z) <= 4.2;
@@ -1708,6 +1752,7 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
   }
 
   const ITEM_MODELS = {
+    dirt: '<g stroke-linejoin="round" stroke="#493b2b" stroke-width="2"><path d="m9 24 24-13 22 12-24 13Z" fill="#75934a"/><path d="m9 24 22 12v23L9 46Z" fill="#795234"/><path d="m31 36 24-13v23L31 59Z" fill="#5a3d29"/><path d="m15 26 18-10 15 8-19 10Z" fill="#8eaa59"/></g>',
     logs: '<g stroke-linejoin="round"><path d="M14 24 42 12 56 20 28 33Z" fill="#bd8750" stroke="#65452a" stroke-width="2"/><path d="M14 24 28 33 28 51 14 42Z" fill="#89572f" stroke="#65452a" stroke-width="2"/><path d="M28 33 56 20 56 38 28 51Z" fill="#a96e3b" stroke="#65452a" stroke-width="2"/><ellipse cx="14" cy="33" rx="7" ry="9" fill="#d7a16a" stroke="#65452a" stroke-width="2"/><ellipse cx="14" cy="33" rx="3.5" ry="5" fill="none" stroke="#8e5b34" stroke-width="2"/></g>',
     planks: '<g stroke-linejoin="round" stroke="#704827" stroke-width="1.8"><path d="M10 33 40 20 55 28 25 42Z" fill="#d5a36a"/><path d="M10 33 25 42 25 50 10 41Z" fill="#956238"/><path d="M25 42 55 28 55 36 25 50Z" fill="#b77e49"/><path d="M15 22 43 10 54 16 26 29Z" fill="#e1b47d"/><path d="M15 22 26 29 26 36 15 29Z" fill="#a16b3e"/><path d="M26 29 54 16 54 23 26 36Z" fill="#c18b53"/></g>',
     sticks: '<g stroke-linecap="round" stroke-width="5"><path d="M20 49 43 12" stroke="#704728"/><path d="M20 49 43 12" stroke="#c18a54" stroke-width="2"/><path d="M34 49 51 24" stroke="#704728"/><path d="M34 49 51 24" stroke="#d2a16a" stroke-width="2"/></g>',
@@ -2501,6 +2546,35 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
         if (tree && !tree.removed) return { type: 'tree', tree };
       }
     }
+    // The terrain itself is generated procedurally and is not part of the
+    // resource raycast. Sample along the camera ray to find the first ground
+    // crossing, then map it to one connected dirt cell.
+    const ray = raycaster.ray;
+    let previous = null;
+    const sampleStep = 0.18;
+    for (let distance = 0.30; distance <= 6.2; distance += sampleStep) {
+      const px = ray.origin.x + ray.direction.x * distance;
+      const py = ray.origin.y + ray.direction.y * distance;
+      const pz = ray.origin.z + ray.direction.z * distance;
+      const groundY = world.heightAt(px, pz);
+      if (!Number.isFinite(groundY)) {
+        previous = null;
+        continue;
+      }
+      const clearance = py - groundY;
+      if (previous && previous.clearance > 0.025 && clearance <= 0.025) {
+        const denominator = previous.clearance - clearance;
+        const blend = denominator > 0.0001
+          ? THREE.MathUtils.clamp(previous.clearance / denominator, 0, 1)
+          : 0;
+        const hitX = THREE.MathUtils.lerp(previous.x, px, blend);
+        const hitZ = THREE.MathUtils.lerp(previous.z, pz, blend);
+        const cell = world.digging?.cellAt(hitX, hitZ);
+        if (cell) return { type: 'ground', cell, distance };
+        return null;
+      }
+      previous = { x: px, z: pz, clearance };
+    }
     return null;
   }
 
@@ -2512,6 +2586,78 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     else if (action === 'punch') toolSwingSpeed = 3.0;
     else if (selectedTool.endsWith('Pickaxe')) toolSwingSpeed = 2.55;
     else toolSwingSpeed = 2.85;
+  }
+
+  function updateGroundMining(dt, rawCell) {
+    if (!rawCell || !world.digging) return;
+    const cell = world.digging.cellAt(rawCell.x, rawCell.z) || rawCell;
+    if (cell.id !== miningCellId) {
+      world.digging.clearCrack();
+      miningCellId = cell.id;
+      miningProgress = 0;
+      miningBlockActive = false;
+      miningInventoryNotice = false;
+      miningDepthNotice = false;
+    }
+
+    if (cell.depth >= world.digging.maxDepth) {
+      world.digging.clearCrack();
+      renderMiningProgress(1, 'МАКСИМАЛЬНАЯ ГЛУБИНА');
+      if (!miningDepthNotice) {
+        toast('Здесь уже выкопана максимальная глубина.');
+        miningDepthNotice = true;
+      }
+      return;
+    }
+
+    if (!miningBlockActive) {
+      miningBlockActive = true;
+      addRecovery(-1);
+    }
+
+    const duration = selectedTool === 'ironPickaxe' ? 0.72
+      : selectedTool === 'stonePickaxe' ? 1.02
+        : selectedTool === 'woodPickaxe' ? 1.48
+          : selectedTool === 'hands' ? 3.15 : 2.35;
+
+    miningProgress = Math.min(1, miningProgress + dt / duration);
+    world.digging.setCrack(cell, miningProgress);
+    renderMiningProgress(miningProgress, 'КОПАНИЕ ГРУНТА');
+
+    miningAnimationTimer -= dt;
+    if (miningAnimationTimer <= 0) {
+      startHeldAction(selectedTool === 'hands' ? 'punch' : 'tool');
+      miningAnimationTimer = selectedTool === 'hands' ? 0.48 : 0.40;
+    }
+
+    if (miningProgress < 1) return;
+    if (!canStoreItem('dirt', 1)) {
+      miningProgress = 0.99;
+      world.digging.setCrack(cell, miningProgress);
+      renderMiningProgress(miningProgress, 'НЕТ МЕСТА В ИНВЕНТАРЕ');
+      if (!miningInventoryNotice) {
+        toast('Освободи слот: выкопанный грунт не помещается в инвентарь.');
+        miningInventoryNotice = true;
+      }
+      return;
+    }
+
+    const result = world.digging.dig(cell);
+    if (!result) {
+      renderMiningProgress(1, 'ЗДЕСЬ НЕЛЬЗЯ КОПАТЬ');
+      return;
+    }
+    const missing = addToInventory('dirt', 1);
+    save();
+    renderPanel();
+    toast('Блок грунта сломан: +1 грунт. Глубина: ' + result.depth + '/' + result.maxDepth + '.');
+
+    miningProgress = 0;
+    miningBlockActive = false;
+    miningInventoryNotice = false;
+    miningDepthNotice = false;
+    miningAnimationTimer = 0.16;
+    world.digging.clearCrack();
   }
 
   function mobileActionStart() {
@@ -2536,6 +2682,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
       }
       return;
     }
+
+    if (target.type === 'ground') return;
 
     addRecovery(-1);
 
@@ -2893,8 +3041,8 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     hitTarget();
     hitCooldown = 0.42;
   });
-  window.addEventListener('mouseup', () => { mouseHeld = false; });
-  window.addEventListener('blur', () => { mouseHeld = false; });
+  window.addEventListener('mouseup', () => { mouseHeld = false; resetGroundMining(); });
+  window.addEventListener('blur', () => { mouseHeld = false; resetGroundMining(); });
 
   function update(dt) {
     messageCooldown = Math.max(0, messageCooldown - dt);
@@ -2918,14 +3066,32 @@ export function createSurvival(scene, camera, canvas, world, player, hud, option
     );
     refreshHeldTool();
     animateHeldItem(dt);
-    if ((mouseHeld || mobileAttackHeld) && hitCooldown <= 0) {
-      if (mobileAttackHeld && hotbarSlots[selectedSlot]?.id === 'rawMeat') {
+    const attackHeld = mouseHeld || mobileAttackHeld;
+    const holdingFood = hotbarSlots[selectedSlot]?.id === 'rawMeat';
+    if (attackHeld && !holdingFood && player.mode === 'walk' && !player.swimming) {
+      miningTargetCheckTimer -= dt;
+      if (!activeGroundCell || miningTargetCheckTimer <= 0) {
+        const aimedTarget = currentTarget();
+        activeGroundCell = aimedTarget?.type === 'ground' ? aimedTarget.cell : null;
+        miningTargetCheckTimer = activeGroundCell ? 0.08 : 0.12;
+      }
+
+      if (activeGroundCell) {
+        updateGroundMining(dt, activeGroundCell);
+      } else {
+        resetGroundMining();
+        if (hitCooldown <= 0) {
+          hitTarget();
+          hitCooldown = selectedTool === 'hands' ? 0.72 : 0.46;
+        }
+      }
+    } else {
+      if (mobileAttackHeld && holdingFood && hitCooldown <= 0) {
         eatSelectedFood();
         hitCooldown = 0.75;
-      } else {
-        hitTarget();
-        hitCooldown = selectedTool === 'hands' ? 0.72 : 0.46;
       }
+      resetGroundMining();
+      miningTargetCheckTimer = 0;
     }
     let changed = false;
     let stoneBufferChanged = false;
