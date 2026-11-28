@@ -2292,3 +2292,58 @@ body:not(.in-game) #moderator-toggle { display: none !important; }
   .moderator-login button { width:100%; }
 }
 body.paused #moderator-toggle { display:none; }
+
+
+/* Held-to-dig ground feedback */
+.digging-progress {
+  position: fixed;
+  z-index: 18;
+  left: 50%;
+  top: calc(50% + 28px);
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto minmax(74px, 118px) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 210px;
+  padding: 7px 10px;
+  border: 1px solid rgba(219, 190, 132, 0.34);
+  border-radius: 7px;
+  background: rgba(15, 19, 17, 0.82);
+  color: #eee6d4;
+  font: 700 9px/1.1 system-ui, sans-serif;
+  letter-spacing: 0.07em;
+  pointer-events: none;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+}
+.digging-progress[hidden] { display: none !important; }
+.digging-progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.17);
+}
+.digging-progress-track i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #9b874b, #d9c37b);
+  transition: width 70ms linear;
+}
+.digging-progress b {
+  min-width: 28px;
+  color: #e8d59a;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 700px) {
+  .digging-progress {
+    top: calc(50% + 26px);
+    min-width: 190px;
+    grid-template-columns: auto minmax(58px, 92px) auto;
+    gap: 6px;
+    padding: 6px 8px;
+    font-size: 8px;
+  }
+}
