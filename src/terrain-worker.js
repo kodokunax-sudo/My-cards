@@ -9,8 +9,8 @@ self.addEventListener('message', (event) => {
     if (!data) { self.postMessage({ id, data: null }); return; }
     const transfer = [data.positions.buffer, data.colors.buffer, data.uvs.buffer, data.normals.buffer,
       data.indices.buffer, data.lowIndices.buffer];
-    self.postMessage({ id, protocol: 2, data }, transfer);
+    self.postMessage({ id, protocol: 3, data }, transfer);
   } catch (error) {
-    self.postMessage({ id, protocol: 2, error: error && error.message ? error.message : String(error) });
+    self.postMessage({ id, protocol: 3, error: error && error.message ? error.message : String(error) });
   }
 });
