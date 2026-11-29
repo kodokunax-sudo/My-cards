@@ -1,4 +1,4 @@
-const CACHE_NAME = 'titan-assets-v84';
+const CACHE_NAME = 'titan-assets-v85';
 const SHELL_CACHE = 'titan-shell-v1';
 const BASE_PATH = new URL('./', self.location.href).pathname;
 const SHELL_FILES = [
@@ -65,22 +65,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Code is checked against the network so deployed fixes appear immediately.
-  // If offline, the last downloaded version remains usable.
+  // JavaScript modules must be network-first. Serving a cached Worker beside
+  // a newer world.js can mix terrain protocols and produce invalid GPU buffers.
+  // Keep the cache only as an offline fallback.
   if (isCodeRequest(url)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      const refresh = fetch(request).then(async (response) => {
+      try {
+        const response = await fetch(request);
         await saveResponse(cache, request, response);
         return response;
-      });
-      if (cached) {
-        event.waitUntil(refresh.catch(() => {}));
-        return cached;
+      } catch (error) {
+        return (await cache.match(request)) || Response.error();
       }
-      try { return await refresh; }
-      catch (error) { return Response.error(); }
     })());
     return;
   }
