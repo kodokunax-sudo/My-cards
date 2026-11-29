@@ -31,9 +31,11 @@ const canvas = document.getElementById('scene');
 const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('start-btn');
 
-const isCoarseDevice = (navigator.maxTouchPoints || 0) > 0 ||
-  ('ontouchstart' in window) ||
-  (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+// Touch capability alone does not make a laptop a phone. Prefer the
+// primary pointer type and explicit mobile user-agent hints.
+const isCoarseDevice = navigator.userAgentData?.mobile === true ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
 const renderer = new THREE.WebGLRenderer({
   canvas, antialias: false,
   powerPreference: isCoarseDevice ? 'low-power' : 'high-performance',
