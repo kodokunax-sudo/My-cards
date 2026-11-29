@@ -767,7 +767,9 @@ function createWorldChunkStreamer({ mobile = false, scene, renderables } = {}) {
   const jobs = [];
   const LOAD_RADIUS = mobile ? 1250 : 1480;
   const UNLOAD_RADIUS = mobile ? 1900 : 2200;
-  const initialJobLimit = mobile ? 8 : Infinity;
+  // Keep the first launch bounded on desktop too. Remaining terrain and
+  // river chunks are streamed in as the player moves.
+  const initialJobLimit = mobile ? 8 : 16;
   let loaded = 0;
   let unloadedTotal = 0;
   let currentPlayerX = -1600;
@@ -2749,11 +2751,10 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   const digging = createDigging(scene, heightAt, canDigAt);
   const digAwareHeightAt = (x, z) => digging.heightAt(x, z);
 
-  // Prebuild every terrain/river chunk inside the initial 1.48km bubble,
-  // plus a 3x3 neighborhood of forest, ground cover and rocks. Nothing else
-  // is generated until the player moves toward the edge of this bubble.
+  // Prepare a playable spawn area, not the entire nearby bubble. All
+  // remaining terrain, forest, cover and rock chunks stream in during play.
   await streamer.preloadNearby(-1600, 900, onProgress);
-  const initialChunkBuilds = mobileMode ? 3 : 13;
+  const initialChunkBuilds = mobileMode ? 3 : 7;
   await forests.preloadNearby(-1600, 900, initialChunkBuilds);
   groundCover.updateNear(-1600, 900, initialChunkBuilds);
   rocks.updateNear(-1600, 900, initialChunkBuilds);
