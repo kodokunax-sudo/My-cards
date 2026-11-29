@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createDigging } from './digging.js';
-import { configureDynamicInstanceBuffer, queueInstanceBufferRange, flushInstanceBuffer, interleaveStaticGeometryVBO } from './gpu-buffers.js';
+import { configureDynamicInstanceBuffer, queueInstanceBufferRange, flushInstanceBuffer } from './gpu-buffers.js';
 import { generateForestChunkData } from './chunk-generation.js';
 import { generateTerrainChunkData } from './terrain-generation.js';
 import {
@@ -1032,7 +1032,9 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
       lowGeometry.setAttribute(name, new THREE.BufferAttribute(attribute.array.slice(), attribute.itemSize, attribute.normalized));
     }
     lowGeometry.setIndex(lowIndices);
-    interleaveStaticGeometryVBO(geometry);
+    // Keep terrain attributes as regular BufferAttributes. The custom interleaved
+    // VBO path can produce a missing backing array on some WebGL/Three.js paths,
+    // which makes the terrain mesh fail during reflection/depth uploads.
     lowGeometry.computeBoundingSphere();
     geometry.computeBoundingSphere();
 
