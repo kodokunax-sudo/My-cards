@@ -3,9 +3,10 @@
   const status = document.getElementById('boot-status');
   if (!button || !status) return;
 
-  const isTouch = (navigator.maxTouchPoints || 0) > 0 ||
-    ('ontouchstart' in window) ||
-    (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+  // A touchscreen laptop with a mouse is still a desktop.
+  const isTouch = navigator.userAgentData?.mobile === true ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
   document.body.classList.add('menu');
   if (isTouch) document.body.classList.add('touch');
 
