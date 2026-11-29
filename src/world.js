@@ -2694,7 +2694,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
       const wasVisible = data.distanceVisible !== false;
       const visible = wasVisible ? distance <= limit + 70 : distance <= limit - 70;
       data.distanceVisible = visible;
-      mesh.visible = visible;
+      mesh.visible = !data.renderBufferQuarantined && visible;
     }
     for (const [groupId, meshes] of groups) {
       const data = meshes[0].userData;
@@ -2712,7 +2712,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
         const withinRange = distance <= Math.min(maxDrawDistance, Number(cameraFar) || Infinity) + 60;
         const visible = withinRange && item.distanceLodLevel === (useLow ? 1 : 0);
         item.distanceVisible = visible;
-        mesh.visible = visible;
+        mesh.visible = !item.renderBufferQuarantined && visible;
       }
     }
     for (const groupId of distanceLodStates.keys()) {
