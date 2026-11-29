@@ -50,6 +50,65 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 
+// Catch and identify malformed GPU attributes at the exact drawable that triggers
+// a WebGL upload failure. A single broken streamed mesh must not blank the scene.
+let renderBufferFaults = 0;
+const reportedRenderBufferObjects = new WeakSet();
+const originalRenderBufferDirect = renderer.renderBufferDirect?.bind(renderer);
+if (originalRenderBufferDirect) {
+  renderer.renderBufferDirect = (...args) => {
+    try {
+      return originalRenderBufferDirect(...args);
+    } catch (error) {
+      const geometry = args[2];
+      const object = args[4];
+      if (error instanceof TypeError && /byteLength/.test(String(error.message))) {
+        renderBufferFaults++;
+        const describeAttribute = (attribute) => {
+          const source = attribute?.isInterleavedBufferAttribute ? attribute.data : attribute;
+          const array = source?.array;
+          return {
+            attributeType: attribute?.constructor?.name || null,
+            sourceType: source?.constructor?.name || null,
+            arrayType: array?.constructor?.name || null,
+            byteLength: typeof array?.byteLength === 'number' ? array.byteLength : null,
+            itemSize: attribute?.itemSize ?? null,
+          };
+        };
+        const attributes = {};
+        for (const [name, attribute] of Object.entries(geometry?.attributes || {})) {
+          attributes[name] = describeAttribute(attribute);
+        }
+        if (geometry?.index) attributes.index = describeAttribute(geometry.index);
+        if (object?.isInstancedMesh) {
+          attributes.instanceMatrix = describeAttribute(object.instanceMatrix);
+          if (object.instanceColor) attributes.instanceColor = describeAttribute(object.instanceColor);
+        }
+        if (object?.isObject3D) {
+          object.userData = object.userData || {};
+          object.userData.renderBufferQuarantined = true;
+          object.visible = false;
+          if (!reportedRenderBufferObjects.has(object)) {
+            reportedRenderBufferObjects.add(object);
+            console.error('[RenderGuard] Отключён объект с повреждённым GPU-буфером:', {
+              name: object.name || '(без имени)',
+              type: object.type,
+              geometryUuid: geometry?.uuid || null,
+              attributes,
+            }, error);
+          }
+        } else {
+          console.error('[RenderGuard] Сбой GPU-буфера без доступного объекта сцены:', {
+            geometryUuid: geometry?.uuid || null,
+            attributes,
+          }, error);
+        }
+      }
+      throw error;
+    }
+  };
+}
+
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(new THREE.Color(0xd9ae86), 0.00020);
 
@@ -614,6 +673,90 @@ window.addEventListener('orientationchange', () => {
 });
 document.addEventListener('fullscreenchange', resize);
 
+
+let renderAuditFrames = 0;
+function auditRenderableBuffers() {
+  let disabled = 0;
+  const inspectAttribute = (attribute) => {
+    const source = attribute?.isInterleavedBufferAttribute ? attribute.data : attribute;
+    if (source?.isGLBufferAttribute) return null;
+    const array = source?.array;
+    return array && typeof array.byteLength === 'number' ? null : 'нет корректного typed-array';
+  };
+
+  scene.traverse((object) => {
+    if (!object.visible ||
+      !(object.isMesh || object.isPoints || object.isLine || object.isLineSegments)) return;
+    const geometry = object.geometry;
+    if (!geometry) return;
+
+    const problems = [];
+    if (!geometry.getAttribute('position')) problems.push('position отсутствует');
+    for (const [name, attribute] of Object.entries(geometry.attributes || {})) {
+      const problem = inspectAttribute(attribute);
+      if (problem) problems.push(name + ': ' + problem);
+    }
+    if (geometry.index) {
+      const problem = inspectAttribute(geometry.index);
+      if (problem) problems.push('index: ' + problem);
+    }
+    for (const [name, morphList] of Object.entries(geometry.morphAttributes || {})) {
+      for (let i = 0; i < morphList.length; i++) {
+        const problem = inspectAttribute(morphList[i]);
+        if (problem) problems.push('morph ' + name + '[' + i + ']: ' + problem);
+      }
+    }
+    if (object.isInstancedMesh) {
+      for (const [name, attribute] of [
+        ['instanceMatrix', object.instanceMatrix],
+        ['instanceColor', object.instanceColor],
+      ]) {
+        if (!attribute) continue;
+        const problem = inspectAttribute(attribute);
+        if (problem) problems.push(name + ': ' + problem);
+      }
+    }
+
+    if (problems.length) {
+      object.visible = false;
+      object.userData = object.userData || {};
+      object.userData.renderBufferQuarantined = true;
+      disabled++;
+      console.error('[RenderGuard] Найден объект с некорректной геометрией, объект скрыт:', {
+        name: object.name || '(без имени)',
+        type: object.type,
+        geometryUuid: geometry.uuid,
+        problems,
+      });
+    }
+  });
+
+  if (disabled) hud.toast('Отключено повреждённых 3D-объектов: ' + disabled);
+  return disabled;
+}
+
+function renderSceneSafely(stage) {
+  const render = () => {
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+  };
+  try {
+    render();
+    return true;
+  } catch (error) {
+    console.error('[RenderGuard] Ошибка рендера (' + stage + '), изолирую неисправные объекты и повторяю кадр:', error);
+    auditRenderableBuffers();
+    try {
+      render();
+      console.warn('[RenderGuard] Повторный рендер прошёл успешно.');
+      return true;
+    } catch (retryError) {
+      console.error('[RenderGuard] Повторный рендер тоже не удался:', retryError);
+      return false;
+    }
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
@@ -626,10 +769,7 @@ function animate() {
 
   if (paused) {
     try {
-      performanceMonitor.measure('render', () => {
-        if (composer) composer.render();
-        else renderer.render(scene, camera);
-      });
+      performanceMonitor.measure('render', () => renderSceneSafely('пауза'));
     } finally {
       occlusionCuller.restore();
       performanceMonitor.endFrame(frameMs, performance.now() - frameStart);
@@ -714,7 +854,15 @@ function animate() {
   }
   const fountainRegion = world.getWaterRegionAt(camera.position.x, camera.position.z);
   const beneathFountainSurface = fountainRegion?.id === 'fountain' && player.underwater;
-  performanceMonitor.measure('water', () => water.update(elapsed, dt, renderer.getPixelRatio(), beneathFountainSurface));
+  // Audit once at boot and periodically after streamed chunks add new meshes.
+  if (renderAuditFrames++ % 180 === 0) auditRenderableBuffers();
+  try {
+    performanceMonitor.measure('water', () => water.update(elapsed, dt, renderer.getPixelRatio(), beneathFountainSurface));
+  } catch (error) {
+    // CubeCamera renders the whole scene. A faulty drawable is quarantined by
+    // renderBufferDirect above; keep the main camera render alive this frame.
+    console.error('[RenderGuard] Обновление отражений прервано, основной рендер продолжится:', error);
+  }
   performanceMonitor.measure('hud', () => hud.update(camera, player));
   audio.setDistance(Math.hypot(camera.position.x, camera.position.z));
   sampleQuality();
@@ -723,10 +871,7 @@ function animate() {
     performanceMonitor.measure('occlusion', () => {
       if (started) occlusionCuller.update(quality, frameMs);
     });
-    performanceMonitor.measure('render', () => {
-      if (composer) composer.render();
-      else renderer.render(scene, camera);
-    });
+    performanceMonitor.measure('render', () => renderSceneSafely('основная камера'));
   } finally {
     // Reflection rendering has already completed above. Restore the chunks
     // immediately after the main camera so other camera passes see the world.
