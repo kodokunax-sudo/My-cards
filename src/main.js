@@ -103,6 +103,10 @@ if (originalRenderBufferDirect) {
             attributes,
           }, error);
         }
+        // A broken drawable must not abort the complete CubeCamera/depth/main
+        // render pass. Skip this draw call and let Three.js continue with the
+        // remaining scene objects; the object is quarantined for later frames.
+        return;
       }
       throw error;
     }
