@@ -419,8 +419,18 @@ export function createOcclusionCuller(renderer, scene, camera) {
     if (cameraChanged || topologyDirty) depthDirty = true;
 
     if (depthDirty && now - lastDepthAt >= settings.refreshMs) {
-      renderDepthPass(now, settings.depthHeight);
-      depthDirty = false;
+      try {
+        renderDepthPass(now, settings.depthHeight);
+        depthDirty = false;
+      } catch (error) {
+        // Occlusion is an optimization, never a reason to interrupt gameplay.
+        console.error('[Occlusion] Disabling depth culling after render failure:', error);
+        enabled = false;
+        depthValid = false;
+        discardPendingQueries();
+        restoreVisibility();
+        return;
+      }
     }
 
     pollQueries(now);
