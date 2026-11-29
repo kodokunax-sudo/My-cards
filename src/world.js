@@ -7,7 +7,7 @@ import {
   POOL_RADIUS, POOL_BOTTOM_Y, WATER_Y, GRASS_RADIUS, PLAZA_RADIUS,
 } from './config.js';
 
-const TERRAIN_WORKER_PROTOCOL = 2;
+const TERRAIN_WORKER_PROTOCOL = 3;
 const TAU = Math.PI * 2;
 const HILLS = [
   [-3050, -1950, 760, 78], [2380, -2380, 820, 108],
@@ -922,11 +922,28 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
         const request = requests.get(message.id);
         if (!request) return;
         requests.delete(message.id);
-        if (message.error || message.protocol !== TERRAIN_WORKER_PROTOCOL ||
-          !message.data || !(message.data.positions instanceof Float32Array) ||
-          !(message.data.colors instanceof Float32Array) ||
-          !(message.data.uvs instanceof Float32Array) ||
-          !(message.data.indices && ArrayBuffer.isView(message.data.indices))) {
+        const data = message.data;
+        const isIndexBuffer = (value) => value instanceof Uint16Array || value instanceof Uint32Array;
+        const vertexCount = data?.positions instanceof Float32Array ? data.positions.length / 3 : 0;
+        const buffersValid = Boolean(
+          data &&
+          data.positions instanceof Float32Array &&
+          data.colors instanceof Float32Array &&
+          data.uvs instanceof Float32Array &&
+          data.normals instanceof Float32Array &&
+          isIndexBuffer(data.indices) &&
+          isIndexBuffer(data.lowIndices) &&
+          Number.isInteger(vertexCount) && vertexCount > 0 &&
+          data.colors.length === vertexCount * 3 &&
+          data.uvs.length === vertexCount * 2 &&
+          data.normals.length === vertexCount * 3 &&
+          data.indices.length > 0 &&
+          data.indices.every((index) => index < vertexCount) &&
+          data.lowIndices.every((index) => index < vertexCount) &&
+          Number.isFinite(data.centerX) &&
+          Number.isFinite(data.centerZ)
+        );
+        if (message.error || message.protocol !== TERRAIN_WORKER_PROTOCOL || !buffersValid) {
           // A page can outlive a service-worker update. If an old Worker is
           // still running, rebuild with the current generator instead of
           // creating BufferAttributes from missing arrays.
@@ -976,10 +993,22 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
   function createTerrainMeshes(data) {
     if (!data) return null;
     const geometry = new THREE.BufferGeometry();
-    // Validate every transferred array before handing it to WebGL.
-    // Older cached Workers may not include the precomputed normal buffer.
-    if (!(data.positions instanceof Float32Array) || !(data.colors instanceof Float32Array) ||
-      !(data.uvs instanceof Float32Array) || !(data.indices && ArrayBuffer.isView(data.indices))) {
+    // Never pass missing or malformed worker buffers into Three.js. In particular,
+    // BufferGeometry.setIndex(undefined) leaves an invalid index attribute that
+    // later crashes WebGLAttributes.createBuffer while rendering reflections/depth.
+    const isIndexBuffer = (value) => value instanceof Uint16Array || value instanceof Uint32Array;
+    const lowIndices = isIndexBuffer(data.lowIndices) ? data.lowIndices : data.indices;
+    const vertexCount = data.positions instanceof Float32Array ? data.positions.length / 3 : 0;
+    if (!(data.positions instanceof Float32Array) ||
+      !(data.colors instanceof Float32Array) ||
+      !(data.uvs instanceof Float32Array) ||
+      !isIndexBuffer(data.indices) ||
+      !isIndexBuffer(lowIndices) ||
+      !Number.isInteger(vertexCount) || vertexCount <= 0 ||
+      data.colors.length !== vertexCount * 3 ||
+      data.uvs.length !== vertexCount * 2 ||
+      data.indices.length === 0) {
+      geometry.dispose();
       console.warn('[Terrain] Invalid worker buffers; skipping malformed chunk.', data?.cx, data?.cz);
       return null;
     }
@@ -1002,7 +1031,7 @@ function createTerrain(scene, heightAt, renderables, streamer, terrainBuildOptio
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
       lowGeometry.setAttribute(name, new THREE.BufferAttribute(attribute.array.slice(), attribute.itemSize, attribute.normalized));
     }
-    lowGeometry.setIndex(data.lowIndices);
+    lowGeometry.setIndex(lowIndices);
     interleaveStaticGeometryVBO(geometry);
     lowGeometry.computeBoundingSphere();
     geometry.computeBoundingSphere();
