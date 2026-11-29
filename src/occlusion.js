@@ -85,7 +85,7 @@ export function createOcclusionCuller(renderer, scene, camera) {
   function unregister(object) {
     const candidate = candidateByMesh.get(object);
     if (!candidate) return false;
-    candidate.mesh.visible = candidate.baseVisible;
+    candidate.mesh.visible = !candidate.mesh.userData?.renderBufferQuarantined && candidate.baseVisible;
     if (candidate.query) {
       try { gl.deleteQuery(candidate.query); } catch (error) { /* context may be lost */ }
     }
@@ -142,13 +142,13 @@ export function createOcclusionCuller(renderer, scene, camera) {
 
   function restoreVisibility() {
     for (const candidate of candidates) {
-      candidate.mesh.visible = candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false;
+      candidate.mesh.visible = !candidate.mesh.userData?.renderBufferQuarantined && candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false;
     }
   }
 
   function applyVisibility() {
     for (const candidate of candidates) {
-      candidate.mesh.visible = candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false && !candidate.occluded;
+      candidate.mesh.visible = !candidate.mesh.userData?.renderBufferQuarantined && candidate.baseVisible && candidate.mesh.userData?.distanceVisible !== false && !candidate.occluded;
     }
   }
 
