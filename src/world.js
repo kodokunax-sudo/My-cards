@@ -2594,9 +2594,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   };
   const floorTexture = makeMallTexture('tile', '#aaa99e', '#e4e0d5', 18, 13);
   const wallTexture = makeMallTexture('stone', '#d9d6ce', '#817d73', 5, 2);
-  if (floorTexture) tile.map = floorTexture;
+  if (floorTexture) {
+    tile.map = floorTexture;
+    warmTile.map = floorTexture;
+  }
   if (wallTexture) concrete.map = wallTexture;
   tile.needsUpdate = true;
+  warmTile.needsUpdate = true;
   concrete.needsUpdate = true;
 
   const addBox = (parent, name, size, position, material, options = {}) => {
@@ -2687,9 +2691,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   }
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
   addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], ceilingLightMaterial);
-  for (const x of [-25, -12.5, 0, 12.5, 25]) {
-    const entranceLamp = new THREE.PointLight(0xffdfb5, 15, 28, 1.7);
-    entranceLamp.position.set(x, 13.8, 94);
+  for (const x of [-18, 18]) {
+    const entranceLamp = new THREE.PointLight(0xffdfb5, 70, 38, 0.9);
+    entranceLamp.position.set(x, 14.0, 94);
     entranceLamp.castShadow = false;
     mall.add(entranceLamp);
   }
@@ -2884,6 +2888,19 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     sign.userData.noCollider = true;
     mall.add(sign);
 
+    // Every store gets its own ceiling fixtures and a nearby light source.
+    // The light sits above the room, not under the upper-floor slab.
+    for (const fixtureZ of [-9, 0, 9]) {
+      const fixture = addBox(mall, 'orbita-shop-ceiling-fixture-' + id,
+        [26, 0.16, 1.25], [side * 79, floorY + 8.75, z + fixtureZ],
+        ceilingLightMaterial, { noCollider: true });
+      fixture.receiveShadow = false;
+    }
+    const shopInteriorLight = new THREE.PointLight(0xffe6ca, 180, 72, 0.9);
+    shopInteriorLight.position.set(side * 79, floorY + 7.2, z);
+    shopInteriorLight.castShadow = false;
+    mall.add(shopInteriorLight);
+
     // Three perfectly aligned shelves with products on two depth rows.
     addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.45, 28],
       [side * 115.1, floorY + 2.85, z], darkMetal);
@@ -3047,7 +3064,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     if (z < 0) pylon.rotation.y = Math.PI;
     pylon.userData.noCollider = true;
     mall.add(pylon);
-    const pylonLight = new THREE.PointLight(0xcceaff, 5, 14, 2);
+    const pylonLight = new THREE.PointLight(0xcceaff, 16, 22, 1);
     pylonLight.position.set(0, 4.5, z);
     pylonLight.castShadow = false;
     mall.add(pylonLight);
@@ -3074,7 +3091,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     for (const z of [-60, -20, 20, 60]) {
       const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], ceilingLightMaterial, { noCollider: true });
       strip.receiveShadow = false;
-      const light = new THREE.PointLight(0xffe6c6, 34, 76, 1.65);
+      const light = new THREE.PointLight(0xffe6c6, 125, 104, 0.82);
       light.position.set(0, y - 1.2, z);
       light.castShadow = false;
       mall.add(light);
@@ -3089,15 +3106,6 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       }
     }
   }
-  for (const side of [-1, 1]) {
-    for (const z of [-60, 60]) {
-      const shopLight = new THREE.PointLight(0xffe4bd, 13, 30, 1.7);
-      shopLight.position.set(side * 93, 7.2, z);
-      shopLight.castShadow = false;
-      mall.add(shopLight);
-    }
-  }
-
   // Ceiling coffers add depth and break up the large flat roof underside.
   for (const x of [-112, -76, -40, 40, 76, 112]) {
     addBox(mall, 'orbita-ceiling-cove-run', [0.42, 0.18, 166],
