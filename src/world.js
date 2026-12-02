@@ -2520,13 +2520,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   mall.userData.landmark = 'ОРБИТА · торговый центр';
 
   const concrete = new THREE.MeshStandardMaterial({
-    color: 0xd4d8d6, roughness: 0.82, metalness: 0.08,
+    color: 0xd9d6ce, roughness: 0.84, metalness: 0.05,
   });
   const facade = new THREE.MeshStandardMaterial({
-    color: 0xabb9bd, roughness: 0.5, metalness: 0.28,
+    color: 0xbfc7c8, roughness: 0.56, metalness: 0.12,
   });
   const darkMetal = new THREE.MeshStandardMaterial({
-    color: 0x263540, roughness: 0.48, metalness: 0.65,
+    color: 0x3d4549, roughness: 0.52, metalness: 0.42,
   });
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0x9bc8d4, roughness: 0.18, metalness: 0.12,
@@ -2614,7 +2614,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   // A solid, ordinary rectangular building. The entire ground floor is open
   // to the central hall, with shop units lining both sides.
-  addFloor(mall, 'orbita-ground-floor', 246, 176, 0.65, 0, 0, tile);
+  addFloor(mall, 'orbita-ground-floor', 246, 176, 0.2, 0, 0, tile);
   addBox(mall, 'orbita-back-wall', [250, 20, 2.2], [0, 10, -88], concrete, { castShadow: true });
   addBox(mall, 'orbita-left-wall', [2.2, 20, 176], [-124, 10, 0], concrete, { castShadow: true });
   addBox(mall, 'orbita-right-wall', [2.2, 20, 176], [124, 10, 0], concrete, { castShadow: true });
@@ -2651,9 +2651,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   // glass-roofed atrium in the centre.
   for (const side of [-1, 1]) {
     // Leave a clear floor opening for the ramp to emerge into the upper gallery.
-    addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.65, side * 89, 0, warmTile);
-    addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.65, side * 45, 50, warmTile);
-    addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.65, side * 45, -50, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.2, side * 89, 0, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.2, side * 45, 50, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.2, side * 45, -50, warmTile);
     for (const edge of [-1, 1]) {
       addBox(mall, 'orbita-upper-ramp-opening-railing-' + side + '-' + edge,
         [18, 1.25, 0.3], [side * 45, 11.28, edge * 12], darkMetal);
@@ -2670,32 +2670,125 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       mall,
       'orbita-upper-floor-ramp-' + side,
       [34, 0.7, 14],
-      [side * 36, 5.65, 0],
+      [side * 36, 4.92, 0],
       warmTile,
       { walkable: true, noCollider: true, receiveShadow: true }
     );
     ramp.rotation.z = side * 0.29;
   }
 
-  // Simple, empty retail units. Their doorways are genuinely open, their
-  // interiors have blank display plinths and there are no products or NPCs.
-  const shopRows = [
-    { z: -58, label: 'ЭЛЕКТРОНИКА' },
-    { z: -20, label: 'ОДЕЖДА' },
-    { z: 20, label: 'СУПЕРМАРКЕТ' },
-    { z: 58, label: 'АПТЕКА' },
+  // Sixteen furnished stores with distinct signs, shelves, counters and stock.
+  // Store fixtures stay near the back and sides so every shop entrance remains open.
+  const shopLevels = [
+    {
+      floorY: 0.2,
+      left: [
+        { z: -58, label: 'ЭЛЕКТРОНИКА', theme: 'electronics' },
+        { z: -20, label: 'ОДЕЖДА', theme: 'clothing' },
+        { z: 20, label: 'СУПЕРМАРКЕТ', theme: 'grocery' },
+        { z: 58, label: 'АПТЕКА', theme: 'pharmacy' },
+      ],
+      right: [
+        { z: -58, label: 'КАФЕ', theme: 'cafe' },
+        { z: -20, label: 'СПОРТ', theme: 'sport' },
+        { z: 20, label: 'КНИГИ', theme: 'books' },
+        { z: 58, label: 'КОСМЕТИКА', theme: 'beauty' },
+      ],
+    },
+    {
+      floorY: 10.2,
+      left: [
+        { z: -58, label: 'ИГРУШКИ', theme: 'toys' },
+        { z: -20, label: 'КИНО', theme: 'media' },
+        { z: 20, label: 'ТОВАРЫ ДЛЯ ДОМА', theme: 'home' },
+        { z: 58, label: 'ЗООМАГАЗИН', theme: 'pets' },
+      ],
+      right: [
+        { z: -58, label: 'ОБУВЬ', theme: 'shoes' },
+        { z: -20, label: 'ИГРЫ', theme: 'games' },
+        { z: 20, label: 'ПЕКАРНЯ', theme: 'bakery' },
+        { z: 58, label: 'ФУДКОРТ', theme: 'cafe' },
+      ],
+    },
   ];
-  const otherLabels = ['КНИГИ', 'СПОРТ', 'ИГРУШКИ', 'КАФЕ'];
 
-  const addShop = (side, z, label, floorY, id) => {
+  const stockGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const stockGroups = new Map();
+  const stockCapacity = 512;
+  const stockPosition = new THREE.Vector3();
+  const stockScale = new THREE.Vector3();
+  const stockQuaternion = new THREE.Quaternion();
+  const stockMatrix = new THREE.Matrix4();
+  const stockUp = new THREE.Vector3(0, 1, 0);
+  const addStock = (color, x, y, z, width = 1.1, height = 1.15, depth = 1.15, yaw = 0) => {
+    const key = String(color);
+    let bucket = stockGroups.get(key);
+    if (!bucket) {
+      const material = new THREE.MeshStandardMaterial({
+        color, roughness: 0.72, metalness: 0.02,
+      });
+      const mesh = new THREE.InstancedMesh(stockGeometry, material, stockCapacity);
+      mesh.name = 'orbita-store-stock-' + key;
+      mesh.userData.noCollider = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      bucket = { mesh, count: 0 };
+      stockGroups.set(key, bucket);
+    }
+    if (bucket.count >= stockCapacity) return;
+    stockPosition.set(x, y, z);
+    stockScale.set(width, height, depth);
+    stockQuaternion.setFromAxisAngle(stockUp, yaw);
+    stockMatrix.compose(stockPosition, stockQuaternion, stockScale);
+    bucket.mesh.setMatrixAt(bucket.count++, stockMatrix);
+  };
+
+  const shopPalettes = {
+    electronics: [0x263c51, 0x477e9e, 0x7d9ba4, 0x343b43],
+    clothing: [0x6d8ca0, 0xb66d62, 0xd1b47b, 0x5c666d],
+    grocery: [0x83a96b, 0xd2b35e, 0xc97854, 0x7a9da0],
+    pharmacy: [0xf0f0e8, 0x94b9a7, 0xb8c9da, 0xd77a79],
+    cafe: [0x8a5d43, 0xc69b67, 0xede2c9, 0x6e8f74],
+    sport: [0x4c6f9c, 0xe16e45, 0x83a96b, 0xc4c7c7],
+    books: [0x87664f, 0x53738e, 0xb47c5b, 0x9ca58a],
+    beauty: [0xd98fa6, 0xd8c4a4, 0x8b9baf, 0xf0e9df],
+    toys: [0xe06f52, 0xf0c64e, 0x59a6a0, 0x8b77b0],
+    media: [0x283b53, 0x8c4a53, 0xc39c5f, 0x718a9a],
+    home: [0x927c63, 0xa6a18a, 0x7c9a91, 0xc0a276],
+    pets: [0x9f7953, 0x7f9b72, 0xc6a66f, 0x8c8f95],
+    shoes: [0x665d54, 0x9a6d58, 0x718195, 0xc0b9a9],
+    games: [0x334a6a, 0x7a5a9a, 0x4f938e, 0xc77858],
+    bakery: [0xc98d52, 0xe2c99a, 0x9a6a47, 0x9fae80],
+  };
+
+  const addMannequin = (x, floorY, z, color) => {
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
+    const skinMaterial = new THREE.MeshStandardMaterial({ color: 0xcaa88d, roughness: 0.92 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 2.35, 8), bodyMaterial);
+    body.name = 'orbita-clothing-mannequin';
+    body.position.set(x, floorY + 2.15, z);
+    body.userData.noCollider = true;
+    mall.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 7), skinMaterial);
+    head.position.set(x, floorY + 3.62, z);
+    head.userData.noCollider = true;
+    mall.add(head);
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.25, 0.65), darkMetal);
+    legs.position.set(x, floorY + 0.65, z);
+    legs.userData.noCollider = true;
+    mall.add(legs);
+  };
+
+  const addShop = (side, shop, floorY, id) => {
+    const { z, label, theme } = shop;
     const frontX = side * 35.5;
     const roomCenterX = side * 78;
-    const roomWidth = 80;
     const wallHeight = 8.2;
     const wallCenterY = floorY + wallHeight * 0.5;
+    const colors = shopPalettes[theme] || shopPalettes.books;
 
     for (const edge of [-17, 17]) {
-      addBox(mall, 'orbita-shop-partition-' + id, [roomWidth, wallHeight, 0.7],
+      addBox(mall, 'orbita-shop-partition-' + id, [80, wallHeight, 0.7],
         [roomCenterX, wallCenterY, z + edge], concrete);
     }
     addBox(mall, 'orbita-shop-back-wall-' + id, [0.7, wallHeight, 34],
@@ -2725,35 +2818,148 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     sign.userData.noCollider = true;
     mall.add(sign);
 
-    for (const displaySide of [-1, 1]) {
-      addBox(mall, 'orbita-empty-shop-display-' + id,
-        [13, 1.2, 4.2],
-        [side * 83, floorY + 0.6, z + displaySide * 8],
-        warmTile,
-        { noCollider: true }
-      );
-    }
-    const ceilingStrip = addBox(mall, 'orbita-shop-ceiling-light-' + id,
-      [2, 0.18, 26], [side * 77, floorY + 8.05, z],
-      signLight, { noCollider: true });
-    ceilingStrip.receiveShadow = false;
-  };
-
-  for (let floorIndex = 0; floorIndex < 2; floorIndex++) {
-    const floorY = floorIndex === 0 ? 0.65 : 10.65;
-    const labels = floorIndex === 0 ? shopRows.map((shop) => shop.label) : otherLabels;
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < shopRows.length; i++) {
-        const label = labels[i];
-        addShop(side, shopRows[i].z, label, floorY, floorIndex + '-' + side + '-' + i);
+    // Back-wall shelving: three stocked levels instead of empty display blocks.
+    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.2, 28],
+      [side * 115.1, floorY + 2.75, z], darkMetal, { noCollider: true });
+    for (const shelfY of [1.0, 2.35, 3.7]) {
+      addBox(mall, 'orbita-store-shelf-board-' + id, [3.6, 0.22, 27],
+        [side * 108.7, floorY + shelfY, z], warmTile, { noCollider: true });
+      for (let item = 0; item < 5; item++) {
+        const color = colors[(item + Math.round(shelfY * 2)) % colors.length];
+        addStock(color, side * 108.4, floorY + shelfY + 0.68, z + (item - 2) * 4.7,
+          theme === 'books' ? 1.25 : 1.45,
+          theme === 'books' ? 0.5 : 1.15,
+          theme === 'books' ? 1.35 : 1.35);
       }
     }
+
+    // Central product island and a staffed checkout counter, kept away from the door.
+    addBox(mall, 'orbita-store-display-island-' + id, [13, 0.95, 6],
+      [side * 79, floorY + 0.675, z], warmTile);
+    addBox(mall, 'orbita-store-display-top-' + id, [13.5, 0.2, 6.5],
+      [side * 79, floorY + 1.25, z], lightTrim, { noCollider: true });
+    for (let item = 0; item < 5; item++) {
+      addStock(colors[item % colors.length], side * 79,
+        floorY + 1.95, z + (item - 2) * 1.05, 1.15, 1.15, 1.0);
+    }
+    addBox(mall, 'orbita-store-checkout-' + id, [10, 1.2, 4.5],
+      [side * 49, floorY + 0.8, z + 11], darkMetal);
+    addBox(mall, 'orbita-store-checkout-top-' + id, [10.5, 0.18, 4.9],
+      [side * 49, floorY + 1.48, z + 11], lightTrim, { noCollider: true });
+    addBox(mall, 'orbita-store-register-screen-' + id, [1.8, 1.15, 0.22],
+      [side * 45.8, floorY + 2.05, z + 11], darkGlass, { noCollider: true });
+
+    if (theme === 'clothing' || theme === 'shoes') {
+      addBox(mall, 'orbita-store-clothing-rail-' + id, [0.32, 0.32, 18],
+        [side * 77, floorY + 3.05, z], darkMetal, { noCollider: true });
+      for (const rackZ of [-8, 8]) {
+        addBox(mall, 'orbita-store-clothing-rail-post-' + id, [0.35, 3.0, 0.35],
+          [side * 77, floorY + 1.55, z + rackZ], darkMetal, { noCollider: true });
+      }
+      for (let item = 0; item < 7; item++) {
+        addStock(colors[item % colors.length], side * 77, floorY + 2.0, z + (item - 3) * 2.1,
+          0.9, 2.0, 0.28);
+      }
+      addMannequin(side * 94, floorY, z - 8, colors[0]);
+      addMannequin(side * 94, floorY, z + 8, colors[1]);
+    }
+
+    if (theme === 'electronics' || theme === 'games' || theme === 'media') {
+      for (let screen = 0; screen < 3; screen++) {
+        const screenZ = z + (screen - 1) * 7.5;
+        addBox(mall, 'orbita-store-demo-table-' + id, [9, 0.8, 4.5],
+          [side * 94, floorY + 0.55, screenZ], darkMetal, { noCollider: true });
+        addBox(mall, 'orbita-store-demo-screen-frame-' + id, [0.75, 4.2, 5.0],
+          [side * 94, floorY + 3.05, screenZ], darkMetal, { noCollider: true });
+        addBox(mall, 'orbita-store-demo-screen-' + id, [0.18, 3.5, 4.3],
+          [side * 93.55, floorY + 3.1, screenZ], new THREE.MeshBasicMaterial({
+            color: screen === 1 ? 0x6f9fc0 : 0x52788c,
+          }), { noCollider: true });
+      }
+    }
+
+    if (theme === 'cafe' || theme === 'bakery') {
+      for (const tableZ of [z - 8, z + 8]) {
+        addBox(mall, 'orbita-cafe-tabletop-' + id, [5.2, 0.3, 5.2],
+          [side * 75, floorY + 1.15, tableZ], warmTile, { noCollider: true });
+        addBox(mall, 'orbita-cafe-table-pedestal-' + id, [0.65, 1.0, 0.65],
+          [side * 75, floorY + 0.55, tableZ], darkMetal, { noCollider: true });
+        addBox(mall, 'orbita-cafe-chair-seat-' + id, [2.2, 0.3, 2.2],
+          [side * 65, floorY + 0.55, tableZ], facade, { noCollider: true });
+        addBox(mall, 'orbita-cafe-chair-back-' + id, [2.2, 2.0, 0.3],
+          [side * 65, floorY + 1.65, tableZ], darkMetal, { noCollider: true });
+        addStock(0xf0e5d4, side * 75, floorY + 1.52, tableZ, 0.48, 0.52, 0.48);
+      }
+    }
+  };
+
+  for (let floorIndex = 0; floorIndex < shopLevels.length; floorIndex++) {
+    const level = shopLevels[floorIndex];
+    for (const side of [-1, 1]) {
+      const shops = side < 0 ? level.left : level.right;
+      for (let i = 0; i < shops.length; i++) {
+        addShop(side, shops[i], level.floorY, floorIndex + '-' + side + '-' + i);
+      }
+    }
+  }
+
+  for (const bucket of stockGroups.values()) {
+    bucket.mesh.count = bucket.count;
+    bucket.mesh.instanceMatrix.needsUpdate = true;
+    bucket.mesh.computeBoundingSphere();
+    mall.add(bucket.mesh);
   }
 
   // Quiet columns and ceiling lights make the main atrium read as a real mall.
   for (const x of [-27, 27]) {
     for (const z of [-65, -22, 22, 65]) {
       addBox(mall, 'orbita-atrium-column', [1.8, 19, 1.8], [x, 9.5, z], facade, { castShadow: true });
+    }
+  }
+
+  const planterMaterial = new THREE.MeshStandardMaterial({ color: 0x62584d, roughness: 0.94 });
+  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x557c56, roughness: 0.96 });
+  for (const x of [-21, 21]) {
+    for (const z of [-55, 55]) {
+      addBox(mall, 'orbita-atrium-planter', [7.2, 1.25, 7.2],
+        [x, 0.82, z], planterMaterial, { noCollider: true });
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 4.2, 7), planterMaterial);
+      trunk.position.set(x, 3.35, z);
+      trunk.userData.noCollider = true;
+      mall.add(trunk);
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(2.7, 10, 7), leafMaterial);
+      crown.position.set(x, 5.4, z);
+      crown.userData.noCollider = true;
+      mall.add(crown);
+    }
+  }
+
+  // Benches and a directory kiosk give the atrium a lived-in public-space feel.
+  for (const x of [-17, 17]) {
+    for (const z of [-18, 18]) {
+      addBox(mall, 'orbita-atrium-bench-seat', [11, 0.45, 2.2],
+        [x, 0.8, z], warmTile, { noCollider: true });
+      addBox(mall, 'orbita-atrium-bench-back', [11, 2.2, 0.42],
+        [x, 1.95, z - 0.9], darkMetal, { noCollider: true });
+      for (const legX of [-4, 4]) {
+        addBox(mall, 'orbita-atrium-bench-leg', [0.45, 0.8, 0.45],
+          [x + legX, 0.4, z], darkMetal, { noCollider: true });
+      }
+    }
+  }
+  addBox(mall, 'orbita-directory-kiosk-base', [4.6, 2.8, 3.6],
+    [0, 1.6, 68], darkMetal, { noCollider: true });
+  const directoryMaterial = makeTextSign('КАРТА ЦЕНТРА', 26, 5, 'МАГАЗИНЫ · КАФЕ · СЕРВИСЫ');
+  const directory = new THREE.Mesh(new THREE.PlaneGeometry(20, 4.2), directoryMaterial);
+  directory.name = 'orbita-directory-kiosk-screen';
+  directory.position.set(0, 4.9, 66.05);
+  directory.userData.noCollider = true;
+  mall.add(directory);
+
+  for (const side of [-1, 1]) {
+    for (const z of [-68, -34, 34, 68]) {
+      addBox(mall, 'orbita-upper-glass-balustrade', [0.35, 1.15, 26],
+        [side * 53, 11.0, z], glass, { noCollider: true });
     }
   }
 
@@ -2779,6 +2985,49 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   for (let i = -4; i <= 4; i++) {
     const x = i * 18;
     addBox(mall, 'orbita-parking-line', [0.22, 0.035, 18], [x, 0.205, 151], parkingPaint, { noCollider: true });
+  }
+
+  const carMaterials = [
+    new THREE.MeshStandardMaterial({ color: 0x6e8791, roughness: 0.58, metalness: 0.25 }),
+    new THREE.MeshStandardMaterial({ color: 0xeee9dc, roughness: 0.62, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ color: 0x37434b, roughness: 0.52, metalness: 0.34 }),
+    new THREE.MeshStandardMaterial({ color: 0x9c5e50, roughness: 0.6, metalness: 0.18 }),
+  ];
+  const carGlass = new THREE.MeshStandardMaterial({
+    color: 0x456371, roughness: 0.2, metalness: 0.16,
+  });
+  const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x202426, roughness: 0.96 });
+  for (let i = 0; i < 4; i++) {
+    const car = new THREE.Group();
+    car.name = 'orbita-parking-car-' + (i + 1);
+    car.position.set((i - 1.5) * 35, 0.22, 151);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.1, 5.2), carMaterials[i]);
+    body.position.y = 1.45;
+    body.userData.noCollider = true;
+    car.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.55, 4.1), carMaterials[i]);
+    cabin.position.set(0, 3.1, -0.1);
+    cabin.userData.noCollider = true;
+    car.add(cabin);
+    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.15, 0.12), carGlass);
+    frontGlass.position.set(0, 3.12, 1.98);
+    frontGlass.userData.noCollider = true;
+    car.add(frontGlass);
+    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.15, 0.12), carGlass);
+    rearGlass.position.set(0, 3.12, -2.05);
+    rearGlass.userData.noCollider = true;
+    car.add(rearGlass);
+    const wheelGeometry = new THREE.CylinderGeometry(0.9, 0.9, 0.68, 10);
+    for (const wheelX of [-4.6, 4.6]) {
+      for (const wheelZ of [-1.75, 1.75]) {
+        const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wheelX, 0.92, wheelZ);
+        wheel.userData.noCollider = true;
+        car.add(wheel);
+      }
+    }
+    mall.add(car);
   }
 
   const plazaLightMaterial = new THREE.MeshStandardMaterial({
