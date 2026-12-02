@@ -16,6 +16,7 @@ const RAVINES = [
   [400, 1450, 1550, 2750, 22, 5.2],
 ];
 const WIDTH_SCALE = 1.2;
+const MALL_SITE = Object.freeze({ x: 2850, z: -2700, baseY: 28, fieldRadius: 1180 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 function smoothstep(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
@@ -106,20 +107,23 @@ function createBaseHeight(routePoints, grassRadius) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
-    const fieldX = x - 3650;
-    const fieldZ = z + 2500;
+    const fieldX = x - MALL_SITE.x;
+    const fieldZ = z - MALL_SITE.z;
+    const fieldDistance = Math.hypot(fieldX, fieldZ);
     const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
       ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
     ));
+    const perimeterRise = 15 * Math.exp(-0.5 * ((fieldDistance - 1010) / 112) ** 2);
     const meadowHeight = 8 +
       hill(-560, -220, 350, 380, 26) +
       hill(560, -260, 390, 350, 30) +
       hill(120, 650, 420, 340, 19) +
+      perimeterRise +
       (valueNoise(x / 420, z / 420, 211) - 0.5) * 3.5 +
       (valueNoise(x / 760, z / 760, 223) - 0.5) * 2.2;
-    const fieldBlend = 1 - smoothstep(650, 1080, Math.hypot(fieldX, fieldZ));
+    const fieldBlend = 1 - smoothstep(760, MALL_SITE.fieldRadius, fieldDistance);
     height = lerp(height, meadowHeight, fieldBlend);
-    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(fieldX, fieldZ));
+    const mallBlend = 1 - smoothstep(188, 292, fieldDistance);
     height = lerp(height, 28, mallBlend);
     return clamp(height, -65, 225);
   };
