@@ -9,6 +9,7 @@ import {
 
 const TERRAIN_WORKER_PROTOCOL = 3;
 const TAU = Math.PI * 2;
+const MALL_SITE = Object.freeze({ x: 520, z: -1250, baseY: 90, clearRadius: 220 });
 const HILLS = [
   [-3050, -1950, 760, 78], [2380, -2380, 820, 108],
   [2820, 2180, 880, 94], [-3280, 2900, 730, 86],
@@ -716,6 +717,8 @@ function createBaseTerrainHeightFunction(routePoints) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
+    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(x - MALL_SITE.x, z - MALL_SITE.z));
+    height = THREE.MathUtils.lerp(height, MALL_SITE.baseY, mallBlend);
     return THREE.MathUtils.clamp(height, -65, 225);
   };
 }
@@ -1274,6 +1277,7 @@ function addShorelineChunks(scene, points, halfWidthAt, surfaceAt, sampledTerrai
 function pointInReservedArea(x, z, routePoints) {
   if (Math.hypot(x, z) < 245) return true;
   if (Math.hypot(x + 1600, z - 900) < 62) return true;
+  if (Math.hypot(x - MALL_SITE.x, z - MALL_SITE.z) < MALL_SITE.clearRadius) return true;
   if (distanceToPolyline(x, z, routePoints) < 22) return true;
   if (Math.abs(x - mainRiverX(z)) < 70) return true;
   if (Math.abs(z - tributaryZ(x)) < 52) return true;
@@ -1426,6 +1430,7 @@ function createForests(scene, heightAt, routePoints, rnd, renderables) {
       }
       const bucket = { trees: [], variants: [[], [], [], [], [], [], [], []], interactiveMeshes: [] };
       for (const candidate of candidates) {
+        if (Math.hypot(candidate.x - MALL_SITE.x, candidate.z - MALL_SITE.z) < MALL_SITE.clearRadius) continue;
         const tree = { ...candidate, y: heightAt(candidate.x, candidate.z) ?? 0 };
         bucket.trees.push(tree);
         bucket.variants[(tree.pine ? 5 : 0) + tree.variant].push(tree);
@@ -2340,6 +2345,378 @@ function createRocks(scene, heightAt, routePoints, rnd, renderables, waterRegion
   };
 }
 
+
+function mallOutlinePoint(angle, radiusX, radiusZ, phase = 0, inner = false) {
+  const xWave = 1 +
+    (inner ? 0.018 : 0.085) * Math.sin(angle * 3 + phase) +
+    (inner ? 0.012 : 0.038) * Math.cos(angle * 5 - phase * 0.7);
+  const zWave = 1 +
+    (inner ? 0.025 : 0.068) * Math.cos(angle * 2 + phase * 0.6) +
+    0.024 * Math.sin(angle * 4 - phase);
+  return {
+    x: radiusX * xWave * Math.cos(angle),
+    z: radiusZ * zWave * Math.sin(angle),
+  };
+}
+
+function createMallShape(radiusX, radiusZ, innerRadiusX = null, innerRadiusZ = null, phase = 0) {
+  const steps = 96;
+  const shape = new THREE.Shape();
+  for (let i = 0; i <= steps; i++) {
+    const point = mallOutlinePoint((i / steps) * TAU, radiusX, radiusZ, phase);
+    if (i === 0) shape.moveTo(point.x, point.z);
+    else shape.lineTo(point.x, point.z);
+  }
+  shape.closePath();
+
+  if (innerRadiusX && innerRadiusZ) {
+    const hole = new THREE.Path();
+    for (let i = steps; i >= 0; i--) {
+      const point = mallOutlinePoint((i / steps) * TAU, innerRadiusX, innerRadiusZ, phase + 0.35, true);
+      if (i === steps) hole.moveTo(point.x, point.z);
+      else hole.lineTo(point.x, point.z);
+    }
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+  return shape;
+}
+
+function addMallFloor(parent, shape, y, material, name) {
+  const geometry = new THREE.ShapeGeometry(shape, 96);
+  geometry.rotateX(-Math.PI / 2);
+  const floor = new THREE.Mesh(geometry, material);
+  floor.name = name;
+  floor.position.y = y;
+  floor.receiveShadow = true;
+  floor.userData.walkable = true;
+  floor.userData.noCollider = true;
+  parent.add(floor);
+  return floor;
+}
+
+function addMallWallBand(parent, options) {
+  const {
+    radiusX, radiusZ, height, floorY = 0, phase = 0,
+    material, name, segments = 56, entranceAngle = null,
+    entranceHalfWidth = 0.11, inner = false, panelDepth = 1.1,
+  } = options;
+  const averageRadius = (radiusX + radiusZ) * 0.5;
+  const panelWidth = Math.max(4.4, (TAU * averageRadius / segments) * (inner ? 1.04 : 1.1));
+  const panelGeometry = new THREE.BoxGeometry(panelWidth, height, panelDepth);
+  const panels = new THREE.InstancedMesh(panelGeometry, material, segments);
+  panels.name = name;
+  panels.castShadow = false;
+  panels.receiveShadow = false;
+
+  const position = new THREE.Vector3();
+  const scale = new THREE.Vector3(1, 1, 1);
+  const quaternion = new THREE.Quaternion();
+  const matrix = new THREE.Matrix4();
+  const up = new THREE.Vector3(0, 1, 0);
+  let count = 0;
+
+  for (let i = 0; i < segments; i++) {
+    const angle = ((i + 0.5) / segments) * TAU;
+    if (entranceAngle !== null) {
+      const delta = Math.atan2(Math.sin(angle - entranceAngle), Math.cos(angle - entranceAngle));
+      if (Math.abs(delta) < entranceHalfWidth) continue;
+    }
+    const point = mallOutlinePoint(angle, radiusX, radiusZ, phase, inner);
+    const before = mallOutlinePoint(angle - 0.025, radiusX, radiusZ, phase, inner);
+    const after = mallOutlinePoint(angle + 0.025, radiusX, radiusZ, phase, inner);
+    const tangentX = after.x - before.x;
+    const tangentZ = after.z - before.z;
+    const yaw = Math.atan2(-tangentZ, tangentX);
+
+    position.set(point.x, floorY + height * 0.5, point.z);
+    quaternion.setFromAxisAngle(up, yaw);
+    matrix.compose(position, quaternion, scale);
+    panels.setMatrixAt(count++, matrix);
+  }
+
+  panels.count = count;
+  panels.instanceMatrix.needsUpdate = true;
+  panels.computeBoundingSphere();
+  parent.add(panels);
+  return panels;
+}
+
+function addMallLoop(parent, radiusX, radiusZ, y, phase, tubeRadius, material, name) {
+  const points = [];
+  for (let i = 0; i < 144; i++) {
+    const angle = (i / 144) * TAU;
+    const point = mallOutlinePoint(angle, radiusX, radiusZ, phase);
+    points.push(new THREE.Vector3(point.x, y, point.z));
+  }
+  const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.28);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 240, tubeRadius, 7, true), material);
+  mesh.name = name;
+  mesh.userData.noCollider = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addMallOrbit(parent, radiusX, radiusZ, baseY, amplitude, phase, tubeRadius, material, name) {
+  const points = [];
+  for (let i = 0; i < 180; i++) {
+    const angle = (i / 180) * TAU;
+    const x = radiusX * Math.cos(angle) + 10 * Math.sin(angle * 3 + phase);
+    const z = radiusZ * Math.sin(angle) + 8 * Math.cos(angle * 2 - phase);
+    const y = baseY + amplitude * Math.sin(angle * 2 + phase) + 4.5 * Math.sin(angle * 5 - phase);
+    points.push(new THREE.Vector3(x, y, z));
+  }
+  const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.3);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 300, tubeRadius, 8, true), material);
+  mesh.name = name;
+  mesh.userData.noCollider = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addMallRingLevel(parent, options) {
+  const {
+    radiusX, radiusZ, innerRadiusX, innerRadiusZ, floorY, height,
+    phase = 0, entranceAngle = null, name,
+    floorMaterial, roofMaterial, glassMaterial,
+  } = options;
+  const shape = createMallShape(radiusX, radiusZ, innerRadiusX, innerRadiusZ, phase);
+  addMallFloor(parent, shape, floorY, floorMaterial, name + '-walkable-floor');
+
+  addMallWallBand(parent, {
+    radiusX, radiusZ, height, floorY, phase,
+    material: glassMaterial,
+    name: name + '-outer-glass-wall',
+    segments: 56,
+    entranceAngle,
+    entranceHalfWidth: 0.105,
+  });
+
+  const roofGeometry = new THREE.ShapeGeometry(shape, 96);
+  roofGeometry.rotateX(-Math.PI / 2);
+  const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+  roof.name = name + '-roof';
+  roof.position.y = floorY + height;
+  roof.receiveShadow = true;
+  roof.userData.noCollider = true;
+  parent.add(roof);
+}
+
+function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
+  const mall = new THREE.Group();
+  mall.name = 'orbita-shopping-center';
+  mall.position.set(MALL_SITE.x, baseY, MALL_SITE.z);
+  mall.userData.landmark = 'ОРБИТА · торговый центр';
+
+  const plazaMaterial = new THREE.MeshStandardMaterial({
+    color: 0x263647, roughness: 0.68, metalness: 0.24,
+    emissive: 0x07121d, emissiveIntensity: 0.42,
+  });
+  const floorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x536d7d, roughness: 0.38, metalness: 0.38,
+    emissive: 0x0a2632, emissiveIntensity: 0.5,
+  });
+  const roofMaterial = new THREE.MeshStandardMaterial({
+    color: 0x142437, roughness: 0.28, metalness: 0.72,
+    emissive: 0x0a2941, emissiveIntensity: 0.72,
+  });
+  const glassMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x9bd9ef, emissive: 0x0b344b, emissiveIntensity: 0.72,
+    metalness: 0.34, roughness: 0.16, transparent: true,
+    opacity: 0.62, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const neonCyan = new THREE.MeshBasicMaterial({ color: 0x48eaff, toneMapped: false });
+  const neonBlue = new THREE.MeshBasicMaterial({ color: 0x5588ff, toneMapped: false });
+  const neonPink = new THREE.MeshBasicMaterial({ color: 0xff63d7, toneMapped: false });
+  const neonGold = new THREE.MeshBasicMaterial({ color: 0xffd18a, toneMapped: false });
+
+  const plazaShape = createMallShape(158, 122, null, null, 0.3);
+  addMallFloor(mall, plazaShape, 0.045, plazaMaterial, 'orbita-mall-outdoor-plaza');
+  addMallLoop(mall, 157, 121, 0.16, 0.3, 0.78, neonCyan, 'orbita-plaza-cyan-outline');
+  addMallLoop(mall, 144, 109, 0.18, 1.0, 0.32, neonPink, 'orbita-plaza-inner-outline');
+
+  addMallRingLevel(mall, {
+    radiusX: 108, radiusZ: 83, innerRadiusX: 47, innerRadiusZ: 33,
+    floorY: 0.22, height: 14.8, phase: 0.25, entranceAngle: 2.35,
+    name: 'orbita-lower-level',
+    floorMaterial, roofMaterial, glassMaterial,
+  });
+
+  const courtyardMaterial = new THREE.MeshStandardMaterial({
+    color: 0x344c5e, roughness: 0.3, metalness: 0.36,
+    emissive: 0x102f3d, emissiveIntensity: 0.8,
+  });
+  addMallFloor(mall, createMallShape(44, 30, null, null, 0.1), 0.24, courtyardMaterial, 'orbita-atrium-courtyard');
+
+  const upper = new THREE.Group();
+  upper.name = 'orbita-offset-upper-ring';
+  upper.position.set(13, 15.15, -7);
+  upper.rotation.y = 0.22;
+  upper.scale.setScalar(0.78);
+  addMallRingLevel(upper, {
+    radiusX: 96, radiusZ: 72, innerRadiusX: 40, innerRadiusZ: 27,
+    floorY: 0.1, height: 11.2, phase: 1.4, entranceAngle: null,
+    name: 'orbita-upper-level',
+    floorMaterial, roofMaterial, glassMaterial,
+  });
+  mall.add(upper);
+
+  const domeMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x83dcf5, emissive: 0x124b65, emissiveIntensity: 0.8,
+    metalness: 0.16, roughness: 0.12, transparent: true,
+    opacity: 0.43, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(28, 40, 18, 0, TAU, 0, Math.PI / 2),
+    domeMaterial
+  );
+  dome.name = 'orbita-glass-atrium-dome';
+  dome.position.y = 0.28;
+  dome.userData.noCollider = true;
+  mall.add(dome);
+
+  const atriumRim = new THREE.Mesh(
+    new THREE.TorusGeometry(27.5, 0.95, 10, 72),
+    neonCyan
+  );
+  atriumRim.name = 'orbita-atrium-rim-light';
+  atriumRim.rotation.x = Math.PI / 2;
+  atriumRim.position.y = 0.45;
+  atriumRim.userData.noCollider = true;
+  mall.add(atriumRim);
+
+  const atriumSpire = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.5, 7.5, 31, 12, 1, false),
+    new THREE.MeshBasicMaterial({ color: 0x7deaff, toneMapped: false })
+  );
+  atriumSpire.name = 'orbita-atrium-light-spire';
+  atriumSpire.position.set(0, 15.6, 0);
+  atriumSpire.userData.noCollider = true;
+  mall.add(atriumSpire);
+
+  const spireOrb = new THREE.Mesh(
+    new THREE.SphereGeometry(4.2, 20, 14),
+    new THREE.MeshBasicMaterial({ color: 0xffb5f0, toneMapped: false })
+  );
+  spireOrb.position.set(0, 32, 0);
+  spireOrb.userData.noCollider = true;
+  mall.add(spireOrb);
+
+  addMallLoop(mall, 111, 85, 15.1, 0.25, 1.05, neonCyan, 'orbita-lower-roof-light');
+  addMallLoop(mall, 80, 60, 27.1, 1.4, 0.9, neonPink, 'orbita-upper-roof-light');
+  addMallOrbit(mall, 139, 103, 27, 16, 0.55, 1.65, neonBlue, 'orbita-giant-blue-orbit');
+  addMallOrbit(mall, 123, 92, 35, 18, 2.15, 1.2, neonPink, 'orbita-crossing-pink-orbit');
+
+  const entranceAngle = 2.35;
+  const entrancePoint = mallOutlinePoint(entranceAngle, 108, 83, 0.25);
+  const before = mallOutlinePoint(entranceAngle - 0.03, 108, 83, 0.25);
+  const after = mallOutlinePoint(entranceAngle + 0.03, 108, 83, 0.25);
+  const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
+  const normal = new THREE.Vector2(entrancePoint.x / 108, entrancePoint.z / 83).normalize();
+
+  const archCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(entrancePoint.x - tangent.x * 13, 8.5, entrancePoint.z - tangent.y * 13),
+    new THREE.Vector3(entrancePoint.x - tangent.x * 12, 16.5, entrancePoint.z - tangent.y * 12),
+    new THREE.Vector3(entrancePoint.x, 20.5, entrancePoint.z),
+    new THREE.Vector3(entrancePoint.x + tangent.x * 12, 16.5, entrancePoint.z + tangent.y * 12),
+    new THREE.Vector3(entrancePoint.x + tangent.x * 13, 8.5, entrancePoint.z + tangent.y * 13),
+  ]);
+  const arch = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 64, 0.9, 8, false), neonGold);
+  arch.name = 'orbita-main-entrance-light-arch';
+  arch.userData.noCollider = true;
+  mall.add(arch);
+
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 1024;
+  signCanvas.height = 256;
+  const context = signCanvas.getContext('2d');
+  if (context) {
+    context.fillStyle = '#081a2b';
+    context.fillRect(0, 0, signCanvas.width, signCanvas.height);
+    context.strokeStyle = '#4feaff';
+    context.lineWidth = 12;
+    context.strokeRect(12, 12, signCanvas.width - 24, signCanvas.height - 24);
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.shadowColor = '#55eaff';
+    context.shadowBlur = 30;
+    context.fillStyle = '#e6fbff';
+    context.font = 'bold 112px Arial, sans-serif';
+    context.fillText('ОРБИТА', 512, 104);
+    context.shadowBlur = 12;
+    context.fillStyle = '#ff9ae6';
+    context.font = 'bold 43px Arial, sans-serif';
+    context.fillText('ТОРГОВЫЙ ЦЕНТР', 512, 199);
+  }
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  signTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  signTexture.magFilter = THREE.LinearFilter;
+  signTexture.generateMipmaps = true;
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(34, 8),
+    new THREE.MeshBasicMaterial({ map: signTexture, toneMapped: false, side: THREE.DoubleSide })
+  );
+  sign.name = 'orbita-neon-sign';
+  sign.position.set(
+    entrancePoint.x + normal.x * 1.6,
+    23.2,
+    entrancePoint.z + normal.y * 1.6
+  );
+  sign.rotation.y = Math.atan2(normal.x, normal.y);
+  sign.userData.noCollider = true;
+  mall.add(sign);
+
+  const lampPoleGeometry = new THREE.CylinderGeometry(0.32, 0.48, 7.5, 8);
+  const lampPoleMaterial = new THREE.MeshStandardMaterial({
+    color: 0x233d50, metalness: 0.8, roughness: 0.24,
+  });
+  const lampPoles = new THREE.InstancedMesh(lampPoleGeometry, lampPoleMaterial, 8);
+  const lampBulbs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1.55, 12, 8),
+    neonCyan,
+    8
+  );
+  const lampMatrix = new THREE.Matrix4();
+  const lampPosition = new THREE.Vector3();
+  const lampScale = new THREE.Vector3(1, 1, 1);
+  const lampRotation = new THREE.Quaternion();
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * TAU + 0.2;
+    const point = mallOutlinePoint(angle, 145, 110, 0.3);
+    lampPosition.set(point.x, 3.75, point.z);
+    lampRotation.identity();
+    lampMatrix.compose(lampPosition, lampRotation, lampScale);
+    lampPoles.setMatrixAt(i, lampMatrix);
+    lampPosition.set(point.x, 7.9, point.z);
+    lampMatrix.compose(lampPosition, lampRotation, lampScale);
+    lampBulbs.setMatrixAt(i, lampMatrix);
+  }
+  lampPoles.instanceMatrix.needsUpdate = true;
+  lampBulbs.instanceMatrix.needsUpdate = true;
+  lampPoles.userData.noCollider = true;
+  lampBulbs.userData.noCollider = true;
+  lampPoles.name = 'orbita-plaza-light-posts';
+  lampBulbs.name = 'orbita-plaza-light-globes';
+  mall.add(lampPoles, lampBulbs);
+
+  const cyanLight = new THREE.PointLight(0x64eaff, 34, 230, 1.8);
+  cyanLight.position.set(-28, 18, -8);
+  cyanLight.castShadow = false;
+  mall.add(cyanLight);
+  const pinkLight = new THREE.PointLight(0xff70dc, 25, 190, 1.8);
+  pinkLight.position.set(34, 19, 22);
+  pinkLight.castShadow = false;
+  mall.add(pinkLight);
+  const atriumLight = new THREE.PointLight(0x9ceeff, 22, 145, 1.7);
+  atriumLight.position.set(0, 23, 0);
+  atriumLight.castShadow = false;
+  mall.add(atriumLight);
+
+  scene.add(mall);
+  return mall;
+}
+
 function createHouse(scene, materials, baseY = 0) {
   const house = new THREE.Group();
   house.position.set(-1600, baseY, 900);
@@ -2663,6 +3040,9 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
     }),
   }, houseBase);
 
+  const mallBase = heightAt(MALL_SITE.x, MALL_SITE.z) ?? MALL_SITE.baseY;
+  const shoppingCenter = createShoppingMall(scene, mallBase);
+
   const river = createRiver(scene, rnd, heightAt, analyticHeightAt, riverProfiles, streamer);
   const tributary = createTributary(scene, heightAt, analyticHeightAt, riverProfiles, streamer);
   onProgress('Готовим только ближайшие участки...');
@@ -2770,6 +3150,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
 
   return {
     house: house.house,
+    shoppingCenter,
     spawn: house.spawn,
     river,
     tributary,
