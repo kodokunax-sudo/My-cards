@@ -2484,7 +2484,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   // Automatic sliding doors sit inside a very wide entrance portal; the
   // middle remains open so the player can walk straight into the atrium.
   for (const x of [-3.1, 3.1]) {
-    addBox(mall, 'orbita-automatic-door', [0.22, 8.2, 2.2], [x, 4.55, 87.3], glass);
+    addBox(mall, 'orbita-automatic-door', [2.2, 8.2, 0.22], [x, 4.55, 87.3], glass);
   }
 
   const mainSignMaterial = makeTextSign('ОРБИТА', 38, 7, 'ТОРГОВЫЙ ЦЕНТР');
