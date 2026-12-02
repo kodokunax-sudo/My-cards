@@ -2468,10 +2468,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   // Front facade has a broad central entrance instead of a solid blocking wall.
   for (const side of [-1, 1]) {
-    addBox(mall, 'orbita-front-wing-' + side, [94, 20, 2.2], [side * 77, 10, 88], concrete, { castShadow: true });
-    addBox(mall, 'orbita-front-display-glass-' + side, [53, 10.5, 0.5], [side * 77, 9.3, 86.72], glass);
-    addBox(mall, 'orbita-front-display-sill-' + side, [55, 0.55, 1.1], [side * 77, 3.9, 86.3], darkMetal);
-    addBox(mall, 'orbita-front-display-header-' + side, [55, 0.75, 1.1], [side * 77, 15.0, 86.3], facade);
+    addBox(mall, 'orbita-front-wing-base-' + side, [94, 3, 2.2], [side * 77, 1.5, 88], concrete, { castShadow: true });
+    addBox(mall, 'orbita-front-wing-header-' + side, [94, 3, 2.2], [side * 77, 18.5, 88], concrete, { castShadow: true });
+    addBox(mall, 'orbita-front-window-inner-pier-' + side, [18, 14, 2.2], [side * 39, 10, 88], concrete, { castShadow: true });
+    addBox(mall, 'orbita-front-window-outer-pier-' + side, [18, 14, 2.2], [side * 115, 10, 88], concrete, { castShadow: true });
+    addBox(mall, 'orbita-front-display-glass-' + side, [58, 14, 0.5], [side * 77, 10, 86.72], glass);
+    addBox(mall, 'orbita-front-display-sill-' + side, [60, 0.55, 1.1], [side * 77, 2.85, 86.3], darkMetal);
+    addBox(mall, 'orbita-front-display-header-' + side, [60, 0.75, 1.1], [side * 77, 17.15, 86.3], facade);
   }
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
   addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], signLight);
