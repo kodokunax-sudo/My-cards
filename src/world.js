@@ -2497,7 +2497,14 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   // The upper gallery only occupies the two side wings, leaving a tall,
   // glass-roofed atrium in the centre.
   for (const side of [-1, 1]) {
-    addFloor(mall, 'orbita-upper-gallery-floor-' + side, 88, 174, 10.65, side * 80, 0, warmTile);
+    // Leave a clear floor opening for the ramp to emerge into the upper gallery.
+    addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.65, side * 89, 0, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.65, side * 45, 50, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.65, side * 45, -50, warmTile);
+    for (const edge of [-1, 1]) {
+      addBox(mall, 'orbita-upper-ramp-opening-railing-' + side + '-' + edge,
+        [18, 1.25, 0.3], [side * 45, 11.28, edge * 12], darkMetal);
+    }
     addBox(mall, 'orbita-upper-roof-' + side, [86, 0.9, 176], [side * 81, 20.25, 0], darkMetal, { noCollider: true });
     addBox(mall, 'orbita-upper-roof-inner-trim-' + side, [2, 0.5, 174], [side * 36.5, 19.8, 0], lightTrim, { noCollider: true });
   }
