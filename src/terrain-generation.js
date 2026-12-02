@@ -111,13 +111,13 @@ function createBaseHeight(routePoints, grassRadius) {
     const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
       ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
     ));
-    const meadowHeight = 12 +
-      hill(-650, -300, 440, 380, 24) +
-      hill(600, -250, 500, 430, 22) +
-      hill(0, -1050, 380, 460, 17) +
-      (valueNoise(x / 420, z / 420, 211) - 0.5) * 5 +
-      (valueNoise(x / 760, z / 760, 223) - 0.5) * 3;
-    const fieldBlend = 1 - smoothstep(1150, 1720, Math.hypot(fieldX, fieldZ));
+    const meadowHeight = 8 +
+      hill(-560, -220, 350, 380, 26) +
+      hill(560, -260, 390, 350, 30) +
+      hill(120, 650, 420, 340, 19) +
+      (valueNoise(x / 420, z / 420, 211) - 0.5) * 3.5 +
+      (valueNoise(x / 760, z / 760, 223) - 0.5) * 2.2;
+    const fieldBlend = 1 - smoothstep(650, 1080, Math.hypot(fieldX, fieldZ));
     height = lerp(height, meadowHeight, fieldBlend);
     const mallBlend = 1 - smoothstep(188, 292, Math.hypot(fieldX, fieldZ));
     height = lerp(height, 28, mallBlend);
