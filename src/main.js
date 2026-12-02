@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import {
-  PALETTE, FOUNTAIN_HEIGHT,
+  PALETTE, FOUNTAIN_HEIGHT, EYE_HEIGHT,
   DAY_DURATION_SECONDS, NIGHT_DURATION_SECONDS, DAY_NIGHT_CYCLE_SECONDS,
 } from './config.js';
 import { createSky } from './sky.js';
@@ -638,6 +638,24 @@ window.addEventListener('keydown', (e) => {
     touch?.setSoundState(on);
     syncMenuSoundButton();
     hud.toast(on ? 'Звук включён' : 'Звук выключен');
+  }
+  if (e.code === 'KeyV' && started && !paused && !e.repeat &&
+      !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    const mall = world.shoppingCenter;
+    const landing = mall?.userData?.teleportPoint;
+    if (!landing || ![landing.x, landing.y, landing.z].every(Number.isFinite)) {
+      hud.toast('Точка телепортации к торговому центру недоступна.');
+      return;
+    }
+    const facingCamera = new THREE.PerspectiveCamera();
+    facingCamera.position.set(landing.x, landing.y + EYE_HEIGHT, landing.z);
+    facingCamera.lookAt(mall.position.x, landing.y + 14, mall.position.z);
+    const state = player.getSaveState();
+    state.position = facingCamera.position.toArray();
+    state.quaternion = facingCamera.quaternion.toArray();
+    state.feetY = landing.y;
+    if (player.restoreState(state)) hud.toast('Вы прибыли к торговому центру «ОРБИТА».');
   }
   if (e.code === 'Escape' && started) {
     if (settingsPanel && !settingsPanel.hidden) setSettingsOpen(false);
