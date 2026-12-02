@@ -2625,8 +2625,10 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-front-wing-header-' + side, [94, 3, 2.2], [side * 77, 18.5, 88], concrete, { castShadow: true });
     addBox(mall, 'orbita-front-window-inner-pier-' + side, [18, 14, 2.2], [side * 39, 10, 88], concrete, { castShadow: true });
     addBox(mall, 'orbita-front-window-outer-pier-' + side, [18, 14, 2.2], [side * 115, 10, 88], concrete, { castShadow: true });
-    addBox(mall, 'orbita-front-display-glass-' + side, [58, 14, 0.5], [side * 77, 10, 86.72], glass);
+    addBox(mall, 'orbita-front-display-glass-lower-' + side, [58, 6.0, 0.5], [side * 77, 6.1, 86.72], glass);
+    addBox(mall, 'orbita-front-display-glass-upper-' + side, [58, 6.0, 0.5], [side * 77, 13.9, 86.72], glass);
     addBox(mall, 'orbita-front-display-sill-' + side, [60, 0.55, 1.1], [side * 77, 2.85, 86.3], darkMetal);
+    addBox(mall, 'orbita-front-display-middle-band-' + side, [60, 0.7, 1.1], [side * 77, 10.0, 86.3], facade);
     addBox(mall, 'orbita-front-display-header-' + side, [60, 0.75, 1.1], [side * 77, 17.15, 86.3], facade);
   }
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
@@ -2683,53 +2685,59 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     {
       floorY: 0.2,
       left: [
-        { z: -58, label: 'ЭЛЕКТРОНИКА', theme: 'electronics' },
+        { z: -60, label: 'ЭЛЕКТРОНИКА', theme: 'electronics' },
         { z: -20, label: 'ОДЕЖДА', theme: 'clothing' },
         { z: 20, label: 'СУПЕРМАРКЕТ', theme: 'grocery' },
-        { z: 58, label: 'АПТЕКА', theme: 'pharmacy' },
+        { z: 60, label: 'АПТЕКА', theme: 'pharmacy' },
       ],
       right: [
-        { z: -58, label: 'КАФЕ', theme: 'cafe' },
+        { z: -60, label: 'КАФЕ', theme: 'cafe' },
         { z: -20, label: 'СПОРТ', theme: 'sport' },
         { z: 20, label: 'КНИГИ', theme: 'books' },
-        { z: 58, label: 'КОСМЕТИКА', theme: 'beauty' },
+        { z: 60, label: 'КОСМЕТИКА', theme: 'beauty' },
       ],
     },
     {
       floorY: 10.2,
       left: [
-        { z: -58, label: 'ИГРУШКИ', theme: 'toys' },
+        { z: -60, label: 'ИГРУШКИ', theme: 'toys' },
         { z: -20, label: 'КИНО', theme: 'media' },
         { z: 20, label: 'ТОВАРЫ ДЛЯ ДОМА', theme: 'home' },
-        { z: 58, label: 'ЗООМАГАЗИН', theme: 'pets' },
+        { z: 60, label: 'ЗООМАГАЗИН', theme: 'pets' },
       ],
       right: [
-        { z: -58, label: 'ОБУВЬ', theme: 'shoes' },
+        { z: -60, label: 'ОБУВЬ', theme: 'shoes' },
         { z: -20, label: 'ИГРЫ', theme: 'games' },
         { z: 20, label: 'ПЕКАРНЯ', theme: 'bakery' },
-        { z: 58, label: 'ФУДКОРТ', theme: 'cafe' },
+        { z: 60, label: 'ФУДКОРТ', theme: 'cafe' },
       ],
     },
   ];
 
-  const stockGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const stockGeometries = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    can: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
+    bottle: new THREE.CylinderGeometry(0.36, 0.5, 1, 10),
+    book: new THREE.BoxGeometry(1, 1, 1),
+  };
   const stockGroups = new Map();
-  const stockCapacity = 512;
+  const stockCapacity = 1024;
   const stockPosition = new THREE.Vector3();
   const stockScale = new THREE.Vector3();
   const stockQuaternion = new THREE.Quaternion();
   const stockMatrix = new THREE.Matrix4();
   const stockUp = new THREE.Vector3(0, 1, 0);
-  const addStock = (color, x, y, z, width = 1.1, height = 1.15, depth = 1.15, yaw = 0) => {
-    const key = String(color);
+  const addStock = (color, x, y, z, width = 1.1, height = 1.15, depth = 1.15, yaw = 0, shape = 'box') => {
+    const geometry = stockGeometries[shape] || stockGeometries.box;
+    const key = shape + ':' + String(color);
     let bucket = stockGroups.get(key);
     if (!bucket) {
       const material = new THREE.MeshStandardMaterial({
         color, roughness: 0.72, metalness: 0.02,
       });
-      const mesh = new THREE.InstancedMesh(stockGeometry, material, stockCapacity);
+      const mesh = new THREE.InstancedMesh(geometry, material, stockCapacity);
       mesh.name = 'orbita-store-stock-' + key;
-      mesh.userData.noCollider = true;
+      // Each visible product is an actual collision target, not a decoration.
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       bucket = { mesh, count: 0 };
@@ -2819,43 +2827,68 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     sign.userData.noCollider = true;
     mall.add(sign);
 
-    // Back-wall shelving: three stocked levels instead of empty display blocks.
-    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.2, 28],
-      [side * 115.1, floorY + 2.75, z], darkMetal, { noCollider: true });
-    for (const shelfY of [1.0, 2.35, 3.7]) {
-      addBox(mall, 'orbita-store-shelf-board-' + id, [3.6, 0.22, 27],
-        [side * 108.7, floorY + shelfY, z], warmTile, { noCollider: true });
-      for (let item = 0; item < 5; item++) {
-        const color = colors[(item + Math.round(shelfY * 2)) % colors.length];
-        addStock(color, side * 108.4, floorY + shelfY + 0.68, z + (item - 2) * 4.7,
-          theme === 'books' ? 1.25 : 1.45,
-          theme === 'books' ? 0.5 : 1.15,
-          theme === 'books' ? 1.35 : 1.35);
+    // Three perfectly aligned shelves with products on two depth rows.
+    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.45, 28],
+      [side * 115.1, floorY + 2.85, z], darkMetal);
+    for (let shelfIndex = 0; shelfIndex < 3; shelfIndex++) {
+      const shelfY = [1.0, 2.55, 4.1][shelfIndex];
+      addBox(mall, 'orbita-store-shelf-board-' + id, [5.0, 0.24, 29],
+        [side * 110.1, floorY + shelfY, z], warmTile);
+      for (let item = 0; item < 8; item++) {
+        for (let lane = 0; lane < 2; lane++) {
+          const color = colors[(item + shelfIndex * 2 + lane) % colors.length];
+          const isBook = theme === 'books';
+          const liquidGoods = ['grocery', 'pharmacy', 'cafe', 'bakery', 'beauty', 'pets'].includes(theme);
+          const shape = isBook ? 'book'
+            : liquidGoods ? ((item + shelfIndex + lane) % 3 === 0 ? 'bottle' : 'can')
+            : ((item + shelfIndex + lane) % 5 === 0 ? 'can' : 'box');
+          const itemWidth = isBook ? 1.8 : 1.65;
+          const itemHeight = isBook ? 0.68 : shape === 'bottle' ? 1.62 : shape === 'can' ? 1.28 : 1.25;
+          const itemDepth = isBook ? 1.3 : 1.9;
+          const x = side * (108.8 + lane * 2.2);
+          const itemZ = z + (item - 3.5) * 3.15;
+          addStock(
+            color, x, floorY + shelfY + 0.12 + itemHeight * 0.5, itemZ,
+            itemWidth, itemHeight, itemDepth,
+            ((item + lane) % 3 - 1) * 0.04, shape
+          );
+        }
       }
     }
 
-    // Central product island and a staffed checkout counter, kept away from the door.
+    // Twelve items fill each centre island in a neat two-by-four display.
     addBox(mall, 'orbita-store-display-island-' + id, [13, 0.95, 6],
       [side * 79, floorY + 0.675, z], warmTile);
     addBox(mall, 'orbita-store-display-top-' + id, [13.5, 0.2, 6.5],
-      [side * 79, floorY + 1.25, z], lightTrim, { noCollider: true });
-    for (let item = 0; item < 5; item++) {
-      addStock(colors[item % colors.length], side * 79,
-        floorY + 1.95, z + (item - 2) * 1.05, 1.15, 1.15, 1.0);
+      [side * 79, floorY + 1.25, z], lightTrim);
+    for (let row = 0; row < 2; row++) {
+      for (let item = 0; item < 4; item++) {
+        const color = colors[(item + row * 2) % colors.length];
+        const shape = ['grocery', 'pharmacy', 'cafe', 'bakery', 'beauty'].includes(theme)
+          ? (item % 2 === 0 ? 'bottle' : 'can') : 'box';
+        const itemHeight = shape === 'bottle' ? 1.25 : 1.0;
+        addStock(
+          color,
+          side * (79 + (row === 0 ? -3.2 : 3.2)),
+          floorY + 1.35 + itemHeight * 0.5,
+          z + (item - 1.5) * 1.35,
+          1.25, itemHeight, 1.05, 0, shape
+        );
+      }
     }
     addBox(mall, 'orbita-store-checkout-' + id, [10, 1.2, 4.5],
       [side * 49, floorY + 0.8, z + 11], darkMetal);
     addBox(mall, 'orbita-store-checkout-top-' + id, [10.5, 0.18, 4.9],
-      [side * 49, floorY + 1.48, z + 11], lightTrim, { noCollider: true });
+      [side * 49, floorY + 1.48, z + 11], lightTrim);
     addBox(mall, 'orbita-store-register-screen-' + id, [1.8, 1.15, 0.22],
       [side * 45.8, floorY + 2.05, z + 11], darkGlass, { noCollider: true });
 
     if (theme === 'clothing' || theme === 'shoes') {
       addBox(mall, 'orbita-store-clothing-rail-' + id, [0.32, 0.32, 18],
-        [side * 77, floorY + 3.05, z], darkMetal, { noCollider: true });
+        [side * 77, floorY + 3.05, z], darkMetal);
       for (const rackZ of [-8, 8]) {
         addBox(mall, 'orbita-store-clothing-rail-post-' + id, [0.35, 3.0, 0.35],
-          [side * 77, floorY + 1.55, z + rackZ], darkMetal, { noCollider: true });
+          [side * 77, floorY + 1.55, z + rackZ], darkMetal);
       }
       for (let item = 0; item < 7; item++) {
         addStock(colors[item % colors.length], side * 77, floorY + 2.0, z + (item - 3) * 2.1,
@@ -2869,9 +2902,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       for (let screen = 0; screen < 3; screen++) {
         const screenZ = z + (screen - 1) * 7.5;
         addBox(mall, 'orbita-store-demo-table-' + id, [9, 0.8, 4.5],
-          [side * 94, floorY + 0.55, screenZ], darkMetal, { noCollider: true });
+          [side * 94, floorY + 0.55, screenZ], darkMetal);
         addBox(mall, 'orbita-store-demo-screen-frame-' + id, [0.75, 4.2, 5.0],
-          [side * 94, floorY + 3.05, screenZ], darkMetal, { noCollider: true });
+          [side * 94, floorY + 3.05, screenZ], darkMetal);
         addBox(mall, 'orbita-store-demo-screen-' + id, [0.18, 3.5, 4.3],
           [side * 93.55, floorY + 3.1, screenZ], new THREE.MeshBasicMaterial({
             color: screen === 1 ? 0x6f9fc0 : 0x52788c,
@@ -2882,13 +2915,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     if (theme === 'cafe' || theme === 'bakery') {
       for (const tableZ of [z - 8, z + 8]) {
         addBox(mall, 'orbita-cafe-tabletop-' + id, [5.2, 0.3, 5.2],
-          [side * 75, floorY + 1.15, tableZ], warmTile, { noCollider: true });
+          [side * 75, floorY + 1.15, tableZ], warmTile);
         addBox(mall, 'orbita-cafe-table-pedestal-' + id, [0.65, 1.0, 0.65],
-          [side * 75, floorY + 0.55, tableZ], darkMetal, { noCollider: true });
+          [side * 75, floorY + 0.55, tableZ], darkMetal);
         addBox(mall, 'orbita-cafe-chair-seat-' + id, [2.2, 0.3, 2.2],
-          [side * 65, floorY + 0.55, tableZ], facade, { noCollider: true });
+          [side * 65, floorY + 0.55, tableZ], facade);
         addBox(mall, 'orbita-cafe-chair-back-' + id, [2.2, 2.0, 0.3],
-          [side * 65, floorY + 1.65, tableZ], darkMetal, { noCollider: true });
+          [side * 65, floorY + 1.65, tableZ], darkMetal);
         addStock(0xf0e5d4, side * 75, floorY + 1.52, tableZ, 0.48, 0.52, 0.48);
       }
     }
@@ -2923,14 +2956,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   for (const x of [-21, 21]) {
     for (const z of [-55, 55]) {
       addBox(mall, 'orbita-atrium-planter', [7.2, 1.25, 7.2],
-        [x, 0.82, z], planterMaterial, { noCollider: true });
+        [x, 0.82, z], planterMaterial);
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 4.2, 7), planterMaterial);
       trunk.position.set(x, 3.35, z);
-      trunk.userData.noCollider = true;
       mall.add(trunk);
       const crown = new THREE.Mesh(new THREE.SphereGeometry(2.7, 10, 7), leafMaterial);
       crown.position.set(x, 5.4, z);
-      crown.userData.noCollider = true;
       mall.add(crown);
     }
   }
@@ -2939,17 +2970,17 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   for (const x of [-17, 17]) {
     for (const z of [-18, 18]) {
       addBox(mall, 'orbita-atrium-bench-seat', [11, 0.45, 2.2],
-        [x, 0.8, z], warmTile, { noCollider: true });
+        [x, 0.8, z], warmTile);
       addBox(mall, 'orbita-atrium-bench-back', [11, 2.2, 0.42],
-        [x, 1.95, z - 0.9], darkMetal, { noCollider: true });
+        [x, 1.95, z - 0.9], darkMetal);
       for (const legX of [-4, 4]) {
         addBox(mall, 'orbita-atrium-bench-leg', [0.45, 0.8, 0.45],
-          [x + legX, 0.4, z], darkMetal, { noCollider: true });
+          [x + legX, 0.4, z], darkMetal);
       }
     }
   }
   addBox(mall, 'orbita-directory-kiosk-base', [4.6, 2.8, 3.6],
-    [0, 1.6, 68], darkMetal, { noCollider: true });
+    [0, 1.6, 68], darkMetal);
   const directoryMaterial = makeTextSign('КАРТА ЦЕНТРА', 26, 5, 'МАГАЗИНЫ · КАФЕ · СЕРВИСЫ');
   const directory = new THREE.Mesh(new THREE.PlaneGeometry(20, 4.2), directoryMaterial);
   directory.name = 'orbita-directory-kiosk-screen';
@@ -3004,11 +3035,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     car.position.set((i - 1.5) * 35, 0.22, 151);
     const body = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.1, 5.2), carMaterials[i]);
     body.position.y = 1.45;
-    body.userData.noCollider = true;
     car.add(body);
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.55, 4.1), carMaterials[i]);
     cabin.position.set(0, 3.1, -0.1);
-    cabin.userData.noCollider = true;
     car.add(cabin);
     const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.15, 0.12), carGlass);
     frontGlass.position.set(0, 3.12, 1.98);
