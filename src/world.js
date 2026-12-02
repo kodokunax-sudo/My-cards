@@ -2629,6 +2629,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-front-display-glass-upper-' + side, [58, 6.0, 0.5], [side * 77, 13.9, 86.72], glass);
     addBox(mall, 'orbita-front-display-sill-' + side, [60, 0.55, 1.1], [side * 77, 2.85, 86.3], darkMetal);
     addBox(mall, 'orbita-front-display-middle-band-' + side, [60, 0.7, 1.1], [side * 77, 10.0, 86.3], facade);
+    for (const mullionX of [-19, -6.3, 6.3, 19]) {
+      addBox(mall, 'orbita-front-display-mullion-lower-' + side, [0.34, 6.0, 0.72],
+        [side * 77 + mullionX, 6.1, 86.72], darkMetal);
+      addBox(mall, 'orbita-front-display-mullion-upper-' + side, [0.34, 6.0, 0.72],
+        [side * 77 + mullionX, 13.9, 86.72], darkMetal);
+    }
     addBox(mall, 'orbita-front-display-header-' + side, [60, 0.75, 1.1], [side * 77, 17.15, 86.3], facade);
   }
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
@@ -2776,15 +2782,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 2.35, 8), bodyMaterial);
     body.name = 'orbita-clothing-mannequin';
     body.position.set(x, floorY + 2.15, z);
-    body.userData.noCollider = true;
     mall.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 7), skinMaterial);
     head.position.set(x, floorY + 3.62, z);
-    head.userData.noCollider = true;
     mall.add(head);
     const legs = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.25, 0.65), darkMetal);
     legs.position.set(x, floorY + 0.65, z);
-    legs.userData.noCollider = true;
     mall.add(legs);
   };
 
