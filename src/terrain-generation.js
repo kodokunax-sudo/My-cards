@@ -106,8 +106,21 @@ function createBaseHeight(routePoints, grassRadius) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
-    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(x - 520, z + 1250));
-    height = lerp(height, 90, mallBlend);
+    const fieldX = x - 520;
+    const fieldZ = z + 1250;
+    const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
+      ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
+    ));
+    const meadowHeight = 12 +
+      hill(-650, -300, 440, 380, 24) +
+      hill(600, -250, 500, 430, 22) +
+      hill(0, -1050, 380, 460, 17) +
+      (valueNoise(x / 420, z / 420, 211) - 0.5) * 5 +
+      (valueNoise(x / 760, z / 760, 223) - 0.5) * 3;
+    const fieldBlend = 1 - smoothstep(1150, 1720, Math.hypot(fieldX, fieldZ));
+    height = lerp(height, meadowHeight, fieldBlend);
+    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(fieldX, fieldZ));
+    height = lerp(height, 28, mallBlend);
     return clamp(height, -65, 225);
   };
 }
