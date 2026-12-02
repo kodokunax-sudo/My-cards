@@ -2625,15 +2625,15 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-front-wing-header-' + side, [94, 3, 2.2], [side * 77, 18.5, 88], concrete, { castShadow: true });
     addBox(mall, 'orbita-front-window-inner-pier-' + side, [18, 14, 2.2], [side * 39, 10, 88], concrete, { castShadow: true });
     addBox(mall, 'orbita-front-window-outer-pier-' + side, [18, 14, 2.2], [side * 115, 10, 88], concrete, { castShadow: true });
-    addBox(mall, 'orbita-front-display-glass-lower-' + side, [58, 6.0, 0.5], [side * 77, 6.1, 86.72], glass);
-    addBox(mall, 'orbita-front-display-glass-upper-' + side, [58, 6.0, 0.5], [side * 77, 13.9, 86.72], glass);
+    addBox(mall, 'orbita-front-display-glass-lower-' + side, [58, 6.4, 0.5], [side * 77, 6.4, 86.72], glass);
+    addBox(mall, 'orbita-front-display-glass-upper-' + side, [58, 6.4, 0.5], [side * 77, 13.6, 86.72], glass);
     addBox(mall, 'orbita-front-display-sill-' + side, [60, 0.55, 1.1], [side * 77, 2.85, 86.3], darkMetal);
     addBox(mall, 'orbita-front-display-middle-band-' + side, [60, 0.7, 1.1], [side * 77, 10.0, 86.3], facade);
     for (const mullionX of [-19, -6.3, 6.3, 19]) {
-      addBox(mall, 'orbita-front-display-mullion-lower-' + side, [0.34, 6.0, 0.72],
-        [side * 77 + mullionX, 6.1, 86.72], darkMetal);
-      addBox(mall, 'orbita-front-display-mullion-upper-' + side, [0.34, 6.0, 0.72],
-        [side * 77 + mullionX, 13.9, 86.72], darkMetal);
+      addBox(mall, 'orbita-front-display-mullion-lower-' + side, [0.34, 6.4, 0.72],
+        [side * 77 + mullionX, 6.4, 86.72], darkMetal);
+      addBox(mall, 'orbita-front-display-mullion-upper-' + side, [0.34, 6.4, 0.72],
+        [side * 77 + mullionX, 13.6, 86.72], darkMetal);
     }
     addBox(mall, 'orbita-front-display-header-' + side, [60, 0.75, 1.1], [side * 77, 17.15, 86.3], facade);
   }
@@ -3000,7 +3000,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   for (let floorIndex = 0; floorIndex < 2; floorIndex++) {
     const y = floorIndex === 0 ? 9.25 : 19.4;
-    for (const z of [-58, -20, 20, 58]) {
+    for (const z of [-60, -20, 20, 60]) {
       const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], signLight, { noCollider: true });
       strip.receiveShadow = false;
       if (z === -58 || z === 58) {
