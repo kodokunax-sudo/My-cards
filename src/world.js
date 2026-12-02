@@ -2550,6 +2550,54 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   });
   const signLight = new THREE.MeshBasicMaterial({ color: 0xf3f4ed, toneMapped: false });
   const parkingPaint = new THREE.MeshBasicMaterial({ color: 0xd8dedb, toneMapped: false });
+  const ceilingLightMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0d7, toneMapped: false });
+  const coolLightMaterial = new THREE.MeshBasicMaterial({ color: 0xdceeff, toneMapped: false });
+
+  // Seamless local canvas maps give the mall visible tile joints and stone grain.
+  const makeMallTexture = (kind, base, detail, repeatX, repeatY) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 256, 256);
+    if (kind === 'tile') {
+      ctx.strokeStyle = detail;
+      ctx.lineWidth = 3;
+      for (let p = 0; p <= 256; p += 64) {
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.stroke();
+      }
+      ctx.globalAlpha = 0.13;
+      ctx.fillStyle = '#ffffff';
+      for (let y = 8; y < 256; y += 64) {
+        for (let x = 8; x < 256; x += 64) ctx.fillRect(x, y, 52, 2);
+      }
+    } else {
+      ctx.fillStyle = detail;
+      for (let i = 0; i < 420; i++) {
+        const x = (i * 73) % 256;
+        const y = (i * 137) % 256;
+        ctx.globalAlpha = 0.08 + (i % 4) * 0.025;
+        ctx.fillRect(x, y, 1 + (i % 3), 1 + (i % 2));
+      }
+    }
+    ctx.globalAlpha = 1;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeatX, repeatY);
+    texture.anisotropy = 4;
+    return texture;
+  };
+  const floorTexture = makeMallTexture('tile', '#aaa99e', '#e4e0d5', 18, 13);
+  const wallTexture = makeMallTexture('stone', '#d9d6ce', '#817d73', 5, 2);
+  if (floorTexture) tile.map = floorTexture;
+  if (wallTexture) concrete.map = wallTexture;
+  tile.needsUpdate = true;
+  concrete.needsUpdate = true;
 
   const addBox = (parent, name, size, position, material, options = {}) => {
     const mesh = new THREE.Mesh(
@@ -2638,7 +2686,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-front-display-header-' + side, [60, 0.75, 1.1], [side * 77, 17.15, 86.3], facade);
   }
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
-  addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], signLight);
+  addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], ceilingLightMaterial);
+  for (const x of [-25, -12.5, 0, 12.5, 25]) {
+    const entranceLamp = new THREE.PointLight(0xffdfb5, 15, 28, 1.7);
+    entranceLamp.position.set(x, 13.8, 94);
+    entranceLamp.castShadow = false;
+    mall.add(entranceLamp);
+  }
   for (const x of [-23, 23]) {
     addBox(mall, 'orbita-entrance-pillar', [1.3, 16, 2.2], [x, 8, 87.6], facade, { castShadow: true });
   }
@@ -2982,6 +3036,22 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       }
     }
   }
+  // Illuminated wayfinding pylons at both ends of the atrium.
+  for (const z of [-74, 74]) {
+    addBox(mall, 'orbita-wayfinding-pylon-base', [2.4, 0.65, 2.4],
+      [0, 0.53, z], darkMetal);
+    const pylon = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5.2),
+      makeTextSign(z < 0 ? 'ВЫХОД' : 'ОРБИТА', 12, 5, 'ЭТАЖИ · МАГАЗИНЫ'));
+    pylon.name = 'orbita-wayfinding-pylon';
+    pylon.position.set(0, 4.0, z < 0 ? z + 1.35 : z - 1.35);
+    if (z < 0) pylon.rotation.y = Math.PI;
+    pylon.userData.noCollider = true;
+    mall.add(pylon);
+    const pylonLight = new THREE.PointLight(0xcceaff, 5, 14, 2);
+    pylonLight.position.set(0, 4.5, z);
+    pylonLight.castShadow = false;
+    mall.add(pylonLight);
+  }
   addBox(mall, 'orbita-directory-kiosk-base', [4.6, 2.8, 3.6],
     [0, 1.6, 68], darkMetal);
   const directoryMaterial = makeTextSign('КАРТА ЦЕНТРА', 26, 5, 'МАГАЗИНЫ · КАФЕ · СЕРВИСЫ');
@@ -2998,18 +3068,46 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     }
   }
 
+  // Warm ceiling coves, recessed downlights and brighter shopfront lighting.
   for (let floorIndex = 0; floorIndex < 2; floorIndex++) {
     const y = floorIndex === 0 ? 9.25 : 19.4;
     for (const z of [-60, -20, 20, 60]) {
-      const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], signLight, { noCollider: true });
+      const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], ceilingLightMaterial, { noCollider: true });
       strip.receiveShadow = false;
-      if (z === -58 || z === 58) {
-        const light = new THREE.PointLight(0xffe6c6, 25, 64, 1.8);
-        light.position.set(0, y - 1.2, z);
-        light.castShadow = false;
-        mall.add(light);
+      const light = new THREE.PointLight(0xffe6c6, 34, 76, 1.65);
+      light.position.set(0, y - 1.2, z);
+      light.castShadow = false;
+      mall.add(light);
+    }
+    for (const x of [-84, -48, 48, 84]) {
+      for (const z of [-62, -20, 20, 62]) {
+        const downlight = addBox(mall, 'orbita-recessed-downlight', [3.2, 0.12, 3.2],
+          [x, y, z], coolLightMaterial, { noCollider: true });
+        downlight.receiveShadow = false;
+        const lamp = new THREE.PointLight(0xfff0d8, 10, 34, 1.8);
+        lamp.position.set(x, y - 1.1, z);
+        lamp.castShadow = false;
+        mall.add(lamp);
       }
     }
+  }
+  for (const side of [-1, 1]) {
+    for (const z of [-60, -20, 20, 60]) {
+      const shopLight = new THREE.PointLight(0xffe4bd, 13, 30, 1.7);
+      shopLight.position.set(side * 93, 7.2, z);
+      shopLight.castShadow = false;
+      mall.add(shopLight);
+    }
+  }
+
+  // Ceiling coffers add depth and break up the large flat roof underside.
+  for (const x of [-112, -76, -40, 40, 76, 112]) {
+    addBox(mall, 'orbita-ceiling-cove-run', [0.42, 0.18, 166],
+      [x, 19.35, 0], lightTrim, { noCollider: true });
+  }
+  for (const z of [-82, -42, 42, 82]) {
+    addBox(mall, 'orbita-ceiling-cross-trim', [238, 0.16, 0.42],
+      [0, 19.35, z], lightTrim, { noCollider: true });
   }
 
   // Exterior: a modest stone apron and a small empty parking area, not a
