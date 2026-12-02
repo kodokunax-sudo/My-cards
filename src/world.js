@@ -3084,15 +3084,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         const downlight = addBox(mall, 'orbita-recessed-downlight', [3.2, 0.12, 3.2],
           [x, y, z], coolLightMaterial, { noCollider: true });
         downlight.receiveShadow = false;
-        const lamp = new THREE.PointLight(0xfff0d8, 10, 34, 1.8);
-        lamp.position.set(x, y - 1.1, z);
-        lamp.castShadow = false;
-        mall.add(lamp);
+        // The luminous panel supplies the visual downlight; avoid dozens of
+        // extra dynamic lights on mobile GPUs.
       }
     }
   }
   for (const side of [-1, 1]) {
-    for (const z of [-60, -20, 20, 60]) {
+    for (const z of [-60, 60]) {
       const shopLight = new THREE.PointLight(0xffe4bd, 13, 30, 1.7);
       shopLight.position.set(side * 93, 7.2, z);
       shopLight.castShadow = false;
