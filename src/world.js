@@ -2735,6 +2735,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   const after = mallOutlinePoint(entranceAngle + 0.03, 108, 83, 0.25);
   const tangent = new THREE.Vector2(after.x - before.x, after.z - before.z).normalize();
   const normal = new THREE.Vector2(entrancePoint.x / 108, entrancePoint.z / 83).normalize();
+  const landingOffset = 36;
+  mall.userData.teleportPoint = {
+    x: MALL_SITE.x + entrancePoint.x + normal.x * landingOffset,
+    y: baseY + 0.045,
+    z: MALL_SITE.z + entrancePoint.z + normal.y * landingOffset,
+  };
 
   const archCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(entrancePoint.x - tangent.x * 13, 8.5, entrancePoint.z - tangent.y * 13),
