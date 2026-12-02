@@ -106,8 +106,8 @@ function createBaseHeight(routePoints, grassRadius) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
-    const fieldX = x - 520;
-    const fieldZ = z + 1250;
+    const fieldX = x - 3650;
+    const fieldZ = z + 2500;
     const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
       ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
     ));
