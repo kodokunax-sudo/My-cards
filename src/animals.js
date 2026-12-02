@@ -354,6 +354,8 @@ export function createWildlife(scene, world, camera, player, hud, options = {}) 
 
   function isValidGround(x, z, referenceY = null) {
     if (Math.hypot(x, z) < 220) return false;
+    // Keep wildlife out of the reserved wind-farm/mall site and other built areas.
+    if (world.canSpawnResourceAt && !world.canSpawnResourceAt(x, z, 8)) return false;
     const y = world.heightAt(x, z);
     if (!Number.isFinite(y)) return false;
     if (world.getWaterRegionAt?.(x, z)) return false;
