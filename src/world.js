@@ -9,7 +9,7 @@ import {
 
 const TERRAIN_WORKER_PROTOCOL = 3;
 const TAU = Math.PI * 2;
-const MALL_SITE = Object.freeze({ x: 3650, z: -2500, baseY: 28, clearRadius: 940, fieldRadius: 1080 });
+const MALL_SITE = Object.freeze({ x: 2850, z: -2700, baseY: 28, clearRadius: 1240, fieldRadius: 1180 });
 const HILLS = [
   [-3050, -1950, 760, 78], [2380, -2380, 820, 108],
   [2820, 2180, 880, 94], [-3280, 2900, 730, 86],
@@ -719,18 +719,23 @@ function createBaseTerrainHeightFunction(routePoints) {
     height -= erosion * (1 - protectedFlat);
     const fieldX = x - MALL_SITE.x;
     const fieldZ = z - MALL_SITE.z;
+    const fieldDistance = Math.hypot(fieldX, fieldZ);
     const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
       ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
     ));
+    // This meadow is its own terrain region: local rolling hills replace the
+    // world's large ridges, while a low perimeter rise visually separates it.
+    const perimeterRise = 15 * Math.exp(-0.5 * ((fieldDistance - 1010) / 112) ** 2);
     const meadowHeight = 8 +
       hill(-560, -220, 350, 380, 26) +
       hill(560, -260, 390, 350, 30) +
       hill(120, 650, 420, 340, 19) +
+      perimeterRise +
       (valueNoise(x / 420, z / 420, 211) - 0.5) * 3.5 +
       (valueNoise(x / 760, z / 760, 223) - 0.5) * 2.2;
-    const fieldBlend = 1 - smoothstep(650, MALL_SITE.fieldRadius, Math.hypot(fieldX, fieldZ));
+    const fieldBlend = 1 - smoothstep(760, MALL_SITE.fieldRadius, fieldDistance);
     height = THREE.MathUtils.lerp(height, meadowHeight, fieldBlend);
-    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(fieldX, fieldZ));
+    const mallBlend = 1 - smoothstep(188, 292, fieldDistance);
     height = THREE.MathUtils.lerp(height, MALL_SITE.baseY, mallBlend);
     return THREE.MathUtils.clamp(height, -65, 225);
   };
@@ -2359,6 +2364,154 @@ function createRocks(scene, heightAt, routePoints, rnd, renderables, waterRegion
 }
 
 
+
+
+function createWindFarm(scene, heightAt) {
+  const towerMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe7ecee, roughness: 0.72, metalness: 0.16,
+  });
+  const bladeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf4f6f5, roughness: 0.48, metalness: 0.08,
+  });
+  const nacelleMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9e0e2, roughness: 0.62, metalness: 0.2,
+  });
+  const concreteMaterial = new THREE.MeshStandardMaterial({
+    color: 0x777d78, roughness: 0.94,
+  });
+
+  // A gravel service road marks the edge of the meadow and separates it from
+  // the ordinary terrain without creating a cliff or a blocked passage.
+  const trackPositions = [];
+  const trackIndices = [];
+  const trackSegments = 192;
+  for (let i = 0; i <= trackSegments; i++) {
+    const angle = (i / trackSegments) * TAU;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (const [radiusX, radiusZ] of [[1080, 1000], [1098, 1018]]) {
+      const x = MALL_SITE.x + cos * radiusX;
+      const z = MALL_SITE.z + sin * radiusZ;
+      const y = (heightAt(x, z) ?? MALL_SITE.baseY) + 0.11;
+      trackPositions.push(x, y, z);
+    }
+  }
+  for (let i = 0; i < trackSegments; i++) {
+    const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+    trackIndices.push(a, c, b, b, c, d);
+  }
+  const trackGeometry = new THREE.BufferGeometry();
+  trackGeometry.setAttribute('position', new THREE.Float32BufferAttribute(trackPositions, 3));
+  trackGeometry.setIndex(trackIndices);
+  trackGeometry.computeVertexNormals();
+  const trackMaterial = new THREE.MeshStandardMaterial({
+    color: 0xaaa18f, roughness: 0.98, metalness: 0,
+    side: THREE.DoubleSide,
+  });
+  const track = new THREE.Mesh(trackGeometry, trackMaterial);
+  track.name = 'wind-farm-perimeter-track';
+  track.userData.noCollider = true;
+  track.receiveShadow = true;
+  scene.add(track);
+
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-1.55, 1.8);
+  bladeShape.lineTo(-1.28, 10);
+  bladeShape.lineTo(-0.72, 24);
+  bladeShape.lineTo(-0.34, 36);
+  bladeShape.lineTo(0.34, 36.6);
+  bladeShape.lineTo(0.76, 24);
+  bladeShape.lineTo(1.32, 10);
+  bladeShape.lineTo(1.58, 1.7);
+  bladeShape.closePath();
+  const bladeGeometry = new THREE.ShapeGeometry(bladeShape);
+
+  const specs = [
+    { x: -540, z: -310, height: 112, scale: 1, speed: 0.19, phase: 0.2 },
+    { x: 540, z: -360, height: 120, scale: 1.04, speed: -0.17, phase: 1.1 },
+    { x: 90, z: 720, height: 94, scale: 0.82, speed: 0.23, phase: 2.0 },
+  ];
+  const rotors = [];
+  const turbines = [];
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const turbine = new THREE.Group();
+    turbine.name = 'wind-farm-turbine-' + (i + 1);
+    const x = MALL_SITE.x + spec.x;
+    const z = MALL_SITE.z + spec.z;
+    turbine.position.set(x, heightAt(x, z) ?? MALL_SITE.baseY, z);
+    turbine.userData.landmark = 'Ветрогенератор ' + (i + 1);
+
+    const foundation = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.2, 6.0, 0.9, 16),
+      concreteMaterial
+    );
+    foundation.name = 'wind-turbine-foundation';
+    foundation.position.y = 0.45;
+    foundation.userData.noCollider = true;
+    foundation.receiveShadow = true;
+    turbine.add(foundation);
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.65 * spec.scale, 3.7 * spec.scale, spec.height, 18, 1),
+      towerMaterial
+    );
+    tower.name = 'wind-turbine-tower';
+    tower.position.y = spec.height * 0.5 + 0.9;
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    tower.userData.noCollider = true;
+    turbine.add(tower);
+
+    const nacelle = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5 * spec.scale, 4.7 * spec.scale, 13 * spec.scale),
+      nacelleMaterial
+    );
+    nacelle.name = 'wind-turbine-nacelle';
+    nacelle.position.set(0, spec.height + 0.9, 3.0 * spec.scale);
+    nacelle.castShadow = true;
+    nacelle.userData.noCollider = true;
+    turbine.add(nacelle);
+
+    const rotor = new THREE.Group();
+    rotor.name = 'wind-turbine-rotor';
+    rotor.position.set(0, spec.height + 0.9, -4.1 * spec.scale);
+    rotor.userData.noCollider = true;
+
+    const hub = new THREE.Mesh(
+      new THREE.SphereGeometry(2.8 * spec.scale, 18, 12),
+      bladeMaterial
+    );
+    hub.name = 'wind-turbine-hub';
+    hub.userData.noCollider = true;
+    rotor.add(hub);
+
+    for (let bladeIndex = 0; bladeIndex < 3; bladeIndex++) {
+      const blade = new THREE.Mesh(bladeGeometry, bladeMaterial);
+      blade.name = 'wind-turbine-blade-' + (bladeIndex + 1);
+      blade.rotation.z = bladeIndex * (TAU / 3);
+      blade.scale.setScalar(spec.scale);
+      blade.castShadow = true;
+      blade.userData.noCollider = true;
+      rotor.add(blade);
+    }
+
+    turbine.add(rotor);
+    scene.add(turbine);
+    rotors.push({ rotor, speed: spec.speed, phase: spec.phase });
+    turbines.push(turbine);
+  }
+
+  return {
+    turbines,
+    track,
+    update(time) {
+      for (const item of rotors) {
+        item.rotor.rotation.z = item.phase + time * item.speed;
+      }
+    },
+  };
+}
 
 function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   const mall = new THREE.Group();
