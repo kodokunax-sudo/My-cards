@@ -2542,7 +2542,10 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     color: 0xaaa99e, roughness: 0.76, metalness: 0.08,
   });
   const warmTile = new THREE.MeshStandardMaterial({
-    color: 0xc3b9a5, roughness: 0.82,
+    color: 0xc3b9a5, roughness: 0.58,
+  });
+  const galleryTile = new THREE.MeshStandardMaterial({
+    color: 0xcfc3b1, roughness: 0.34, metalness: 0.025,
   });
   const lightTrim = new THREE.MeshStandardMaterial({
     color: 0xe7e6df, roughness: 0.48, metalness: 0.12,
@@ -2553,55 +2556,145 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   const ceilingLightMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0d7, toneMapped: false });
   const coolLightMaterial = new THREE.MeshBasicMaterial({ color: 0xdceeff, toneMapped: false });
 
-  // Seamless local canvas maps give the mall visible tile joints and stone grain.
+  // High-resolution procedural textures give Orbita a coordinated stone,
+  // porcelain and brushed-metal finish without external asset downloads.
   const makeMallTexture = (kind, base, detail, repeatX, repeatY) => {
+    const size = 512;
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = size;
+    canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.fillStyle = base;
-    ctx.fillRect(0, 0, 256, 256);
-    if (kind === 'tile') {
-      ctx.strokeStyle = detail;
-      ctx.lineWidth = 3;
-      for (let p = 0; p <= 256; p += 64) {
-        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.stroke();
+    ctx.fillRect(0, 0, size, size);
+
+    if (kind === 'tile' || kind === 'warm') {
+      const tileSize = kind === 'tile' ? 128 : 256;
+      for (let y = 0, row = 0; y < size; y += tileSize, row++) {
+        for (let x = 0, col = 0; x < size; x += tileSize, col++) {
+          ctx.fillStyle = kind === 'tile'
+            ? ['#d4d3ce', '#c9c8c2', '#d0cfca', '#c5c4bf', '#dad9d4'][(row * 3 + col * 2) % 5]
+            : ['#d4c9b8', '#c7baa7', '#d9cebd', '#cbbda9'][(row + col * 2) % 4];
+          ctx.fillRect(x + 3, y + 3, tileSize - 6, tileSize - 6);
+          ctx.strokeStyle = detail;
+          ctx.lineWidth = kind === 'tile' ? 5 : 4;
+          ctx.strokeRect(x + 2.5, y + 2.5, tileSize - 5, tileSize - 5);
+          ctx.strokeStyle = 'rgba(255,255,255,0.36)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 7, y + 7, tileSize - 14, tileSize - 14);
+          ctx.save();
+          ctx.globalAlpha = kind === 'tile' ? 0.13 : 0.18;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x + tileSize * 0.12, y + tileSize * 0.27);
+          ctx.bezierCurveTo(
+            x + tileSize * 0.34, y + tileSize * 0.11,
+            x + tileSize * 0.56, y + tileSize * 0.77,
+            x + tileSize * 0.88, y + tileSize * 0.58
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
       }
-      ctx.globalAlpha = 0.13;
-      ctx.fillStyle = '#ffffff';
-      for (let y = 8; y < 256; y += 64) {
-        for (let x = 8; x < 256; x += 64) ctx.fillRect(x, y, 52, 2);
+    } else if (kind === 'stone') {
+      const blockW = 128;
+      const blockH = 64;
+      for (let row = 0; row < size / blockH; row++) {
+        const offset = row % 2 ? -blockW / 2 : 0;
+        for (let x = offset; x < size; x += blockW) {
+          ctx.fillStyle = ['#d8d4cb', '#c9c5bc', '#d2cec5', '#c4c0b7'][
+            (row + Math.abs(Math.round(x / blockW))) % 4
+          ];
+          ctx.fillRect(x + 3, row * blockH + 3, blockW - 6, blockH - 6);
+          ctx.strokeStyle = detail;
+          ctx.lineWidth = 5;
+          ctx.strokeRect(x + 2.5, row * blockH + 2.5, blockW - 5, blockH - 5);
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + 9, row * blockH + 10);
+          ctx.lineTo(x + blockW - 9, row * blockH + 10);
+          ctx.stroke();
+        }
       }
-    } else {
-      ctx.fillStyle = detail;
-      for (let i = 0; i < 420; i++) {
-        const x = (i * 73) % 256;
-        const y = (i * 137) % 256;
-        ctx.globalAlpha = 0.08 + (i % 4) * 0.025;
-        ctx.fillRect(x, y, 1 + (i % 3), 1 + (i % 2));
+    } else if (kind === 'metal') {
+      for (let i = 0; i < 1700; i++) {
+        const y = (i * 97) % size;
+        ctx.globalAlpha = 0.035 + (i % 5) * 0.012;
+        ctx.strokeStyle = i % 3 ? detail : '#ffffff';
+        ctx.lineWidth = i % 9 === 0 ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(size, y + ((i % 3) - 1) * 3);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = 2;
+      for (let x = 0; x < size; x += 128) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke();
+      }
+    } else if (kind === 'panel') {
+      for (let y = 0; y < size; y += 128) {
+        for (let x = 0; x < size; x += 128) {
+          ctx.fillStyle = '#c4ccce';
+          ctx.fillRect(x + 3, y + 3, 122, 122);
+          ctx.strokeStyle = detail;
+          ctx.lineWidth = 4;
+          ctx.strokeRect(x + 2, y + 2, 124, 124);
+          ctx.strokeStyle = 'rgba(255,255,255,0.44)';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x + 8, y + 8); ctx.lineTo(x + 120, y + 8); ctx.stroke();
+        }
       }
     }
+
+    for (let i = 0; i < 2600; i++) {
+      const x = (i * 149 + 37) % size;
+      const y = (i * 263 + 19) % size;
+      ctx.globalAlpha = 0.025 + (i % 4) * 0.012;
+      ctx.fillStyle = i % 2 ? '#ffffff' : '#4c4942';
+      ctx.fillRect(x, y, 1 + (i % 2), 1);
+    }
     ctx.globalAlpha = 1;
+
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(repeatX, repeatY);
     texture.anisotropy = 4;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
     return texture;
   };
-  const floorTexture = makeMallTexture('tile', '#aaa99e', '#e4e0d5', 18, 13);
-  const wallTexture = makeMallTexture('stone', '#d9d6ce', '#817d73', 5, 2);
-  if (floorTexture) {
-    tile.map = floorTexture;
-    warmTile.map = floorTexture;
-  }
+  const floorTexture = makeMallTexture('tile', '#d0cfca', '#77766f', 20, 14);
+  const warmSurfaceTexture = makeMallTexture('warm', '#cfc3b1', '#827664', 2, 2);
+  const galleryTexture = makeMallTexture('warm', '#cfc3b1', '#827664', 14, 35);
+  const wallTexture = makeMallTexture('stone', '#d0ccc3', '#77736a', 8, 1);
+  const metalTexture = makeMallTexture('metal', '#59636a', '#d5dadd', 5, 2);
+  const facadeTexture = makeMallTexture('panel', '#c4ccce', '#90999c', 5, 2);
+  if (floorTexture) tile.map = floorTexture;
+  if (warmSurfaceTexture) warmTile.map = warmSurfaceTexture;
+  if (galleryTexture) galleryTile.map = galleryTexture;
   if (wallTexture) concrete.map = wallTexture;
+  if (metalTexture) darkMetal.map = metalTexture;
+  if (facadeTexture) facade.map = facadeTexture;
+  tile.roughness = 0.34;
+  tile.metalness = 0.035;
+  galleryTile.roughness = 0.36;
+  warmTile.roughness = 0.48;
+  concrete.roughness = 0.9;
+  darkMetal.roughness = 0.38;
+  darkMetal.metalness = 0.46;
   tile.needsUpdate = true;
+  galleryTile.needsUpdate = true;
   warmTile.needsUpdate = true;
   concrete.needsUpdate = true;
+  darkMetal.needsUpdate = true;
+  facade.needsUpdate = true;
 
   const addBox = (parent, name, size, position, material, options = {}) => {
     const mesh = new THREE.Mesh(
@@ -2692,7 +2785,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
   addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], ceilingLightMaterial);
   for (const x of [-18, 18]) {
-    const entranceLamp = new THREE.PointLight(0xffdfb5, 70, 38, 0.9);
+    const entranceLamp = new THREE.PointLight(0xffdfb5, 10, 30, 2.0);
     entranceLamp.position.set(x, 14.0, 94);
     entranceLamp.castShadow = false;
     mall.add(entranceLamp);
@@ -2717,9 +2810,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   // glass-roofed atrium in the centre.
   for (const side of [-1, 1]) {
     // Leave a clear floor opening for the ramp to emerge into the upper gallery.
-    addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.2, side * 89, 0, warmTile);
-    addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.2, side * 45, 50, warmTile);
-    addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.2, side * 45, -50, warmTile);
+    addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.2, side * 89, 0, galleryTile);
+    addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.2, side * 45, 50, galleryTile);
+    addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.2, side * 45, -50, galleryTile);
     for (const edge of [-1, 1]) {
       addBox(mall, 'orbita-upper-ramp-opening-railing-' + side + '-' + edge,
         [18, 1.25, 0.3], [side * 45, 11.28, edge * 12], darkMetal);
@@ -2735,12 +2828,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     const ramp = addBox(
       mall,
       'orbita-upper-floor-ramp-' + side,
-      [34, 0.7, 14],
-      [side * 36, 4.92, 0],
-      warmTile,
+      [37, 0.7, 14],
+      [side * 36.5, 4.863, 0],
+      galleryTile,
       { walkable: true, noCollider: true, receiveShadow: true }
     );
-    ramp.rotation.z = side * 0.29;
+    ramp.rotation.z = side * Math.asin(10 / 37);
   }
 
   // Sixteen furnished stores with distinct signs, shelves, counters and stock.
@@ -2777,6 +2870,16 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       ],
     },
   ];
+
+  const shopWallHeight = 9.5;
+  for (const level of shopLevels) {
+    for (const side of [-1, 1]) {
+      for (const boundaryZ of [-80, -40, 0, 40, 80]) {
+        addBox(mall, 'orbita-shop-partition-wall', [80, shopWallHeight, 0.7],
+          [side * 78, level.floorY + shopWallHeight * 0.5, boundaryZ], concrete);
+      }
+    }
+  }
 
   const stockGeometries = {
     box: new THREE.BoxGeometry(1, 1, 1),
@@ -2852,32 +2955,24 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   const addShop = (side, shop, floorY, id) => {
     const { z, label, theme } = shop;
     const frontX = side * 35.5;
-    const roomCenterX = side * 78;
-    const wallHeight = 8.2;
-    const wallCenterY = floorY + wallHeight * 0.5;
     const colors = shopPalettes[theme] || shopPalettes.books;
 
-    for (const edge of [-17, 17]) {
-      addBox(mall, 'orbita-shop-partition-' + id, [80, wallHeight, 0.7],
-        [roomCenterX, wallCenterY, z + edge], concrete);
-    }
-    addBox(mall, 'orbita-shop-back-wall-' + id, [0.7, wallHeight, 34],
-      [side * 117, wallCenterY, z], concrete);
+    addBox(mall, 'orbita-shop-back-wall-' + id, [0.7, shopWallHeight, 40],
+      [side * 117, floorY + shopWallHeight * 0.5, z], concrete);
 
     // Glass display panes frame a wide, unobstructed shop entrance.
     for (const paneSide of [-1, 1]) {
-      addBox(mall, 'orbita-shop-window-' + id, [0.5, 7.4, 8.5],
-        [frontX, floorY + 4.0, z + paneSide * 11], glass);
+      addBox(mall, 'orbita-shop-window-' + id, [0.5, 6.1, 8.5],
+        [frontX, floorY + 3.3, z + paneSide * 11], glass);
     }
-    addBox(mall, 'orbita-shop-door-frame-' + id + '-left', [0.8, 8.1, 0.7],
-      [frontX, floorY + 4.1, z - 6.0], darkMetal);
-    addBox(mall, 'orbita-shop-door-frame-' + id + '-right', [0.8, 8.1, 0.7],
-      [frontX, floorY + 4.1, z + 6.0], darkMetal);
+    addBox(mall, 'orbita-shop-door-frame-' + id + '-left', [0.8, 6.2, 0.7],
+      [frontX, floorY + 3.3, z - 6.0], darkMetal);
+    addBox(mall, 'orbita-shop-door-frame-' + id + '-right', [0.8, 6.2, 0.7],
+      [frontX, floorY + 3.3, z + 6.0], darkMetal);
 
-    const upperLevel = floorY > 1;
-    const signHeight = upperLevel ? 3.2 : 4.0;
-    const signY = floorY + (upperLevel ? 7.2 : 9.0);
-    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, signHeight + 0.35, 31],
+    const signHeight = 2.8;
+    const signY = floorY + 8.0;
+    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, signHeight + 0.35, 36],
       [frontX, signY, z], darkMetal, { noCollider: true });
     fascia.receiveShadow = false;
 
@@ -2888,22 +2983,21 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     sign.userData.noCollider = true;
     mall.add(sign);
 
-    // Every store gets its own ceiling fixtures and a nearby light source.
-    // The light sits above the room, not under the upper-floor slab.
-    for (const fixtureZ of [-9, 0, 9]) {
+    // Three ceiling fixtures follow the same centreline as the store module.
+    for (const fixtureZ of [-10, 0, 10]) {
       const fixture = addBox(mall, 'orbita-shop-ceiling-fixture-' + id,
-        [26, 0.16, 1.25], [side * 79, floorY + 8.75, z + fixtureZ],
+        [26, 0.16, 1.25], [side * 78, floorY + 8.75, z + fixtureZ],
         ceilingLightMaterial, { noCollider: true });
       fixture.receiveShadow = false;
     }
-    const shopInteriorLight = new THREE.PointLight(0xffe6ca, 180, 72, 0.9);
-    shopInteriorLight.position.set(side * 79, floorY + 7.2, z);
+    const shopInteriorLight = new THREE.PointLight(0xffe6ca, 12, 42, 2.0);
+    shopInteriorLight.position.set(side * 78, floorY + 7.2, z);
     shopInteriorLight.castShadow = false;
     mall.add(shopInteriorLight);
 
     // Three perfectly aligned shelves with products on two depth rows.
-    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.45, 28],
-      [side * 115.1, floorY + 2.85, z], darkMetal);
+    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.8, 28],
+      [side * 115.1, floorY + 2.95, z], darkMetal);
     for (let shelfIndex = 0; shelfIndex < 3; shelfIndex++) {
       const shelfY = [1.0, 2.55, 4.1][shelfIndex];
       addBox(mall, 'orbita-store-shelf-board-' + id, [5.0, 0.24, 29],
@@ -3064,7 +3158,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     if (z < 0) pylon.rotation.y = Math.PI;
     pylon.userData.noCollider = true;
     mall.add(pylon);
-    const pylonLight = new THREE.PointLight(0xcceaff, 16, 22, 1);
+    const pylonLight = new THREE.PointLight(0xcceaff, 3.5, 14, 2.0);
     pylonLight.position.set(0, 4.5, z);
     pylonLight.castShadow = false;
     mall.add(pylonLight);
@@ -3079,8 +3173,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   mall.add(directory);
 
   for (const side of [-1, 1]) {
-    for (const z of [-68, -34, 34, 68]) {
-      addBox(mall, 'orbita-upper-glass-balustrade', [0.35, 1.15, 26],
+    // Two straight glass runs leave one deliberate opening for the ramp.
+    for (const z of [-47, 47]) {
+      addBox(mall, 'orbita-upper-glass-balustrade', [0.35, 1.15, 80],
         [side * 53, 11.0, z], glass);
     }
   }
@@ -3091,7 +3186,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     for (const z of [-60, -20, 20, 60]) {
       const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], ceilingLightMaterial, { noCollider: true });
       strip.receiveShadow = false;
-      const light = new THREE.PointLight(0xffe6c6, 125, 104, 0.82);
+      const light = new THREE.PointLight(0xffe6c6, 32, 82, 2.0);
       light.position.set(0, y - 1.2, z);
       light.castShadow = false;
       mall.add(light);
