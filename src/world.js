@@ -2509,12 +2509,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     const ramp = addBox(
       mall,
       'orbita-upper-floor-ramp-' + side,
-      [20, 0.7, 48],
-      [side * 21, 5.65, 45],
+      [34, 0.7, 14],
+      [side * 36, 5.65, 0],
       warmTile,
       { walkable: true, noCollider: true, receiveShadow: true }
     );
-    ramp.rotation.x = 0.22;
+    ramp.rotation.z = side * 0.29;
   }
 
   // Simple, empty retail units. Their doorways are genuinely open, their
@@ -2551,13 +2551,16 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-shop-door-frame-' + id + '-right', [0.8, 8.1, 0.7],
       [frontX, floorY + 4.1, z + 6.0], darkMetal);
 
-    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, 2.5, 31],
-      [frontX, floorY + 9.0, z], darkMetal, { noCollider: true });
+    const upperLevel = floorY > 1;
+    const signHeight = upperLevel ? 3.2 : 4.0;
+    const signY = floorY + (upperLevel ? 7.2 : 9.0);
+    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, signHeight + 0.35, 31],
+      [frontX, signY, z], darkMetal, { noCollider: true });
     fascia.receiveShadow = false;
 
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(23, 4), getShopSignMaterial(label));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(23, signHeight), getShopSignMaterial(label));
     sign.name = 'orbita-shop-sign-' + id;
-    sign.position.set(frontX - side * 0.55, floorY + 9.0, z);
+    sign.position.set(frontX - side * 0.55, signY, z);
     sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     sign.userData.noCollider = true;
     mall.add(sign);
