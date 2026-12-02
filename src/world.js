@@ -2682,6 +2682,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   if (wallTexture) concrete.map = wallTexture;
   if (metalTexture) darkMetal.map = metalTexture;
   if (facadeTexture) facade.map = facadeTexture;
+  tile.color.set(0xffffff);
+  warmTile.color.set(0xffffff);
+  galleryTile.color.set(0xffffff);
+  concrete.color.set(0xffffff);
+  darkMetal.color.set(0xffffff);
+  facade.color.set(0xffffff);
   tile.roughness = 0.34;
   tile.metalness = 0.035;
   galleryTile.roughness = 0.36;
@@ -3176,7 +3182,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     // Two straight glass runs leave one deliberate opening for the ramp.
     for (const z of [-47, 47]) {
       addBox(mall, 'orbita-upper-glass-balustrade', [0.35, 1.15, 80],
-        [side * 53, 11.0, z], glass);
+        [side * 54.1, 11.0, z], glass);
     }
   }
 
