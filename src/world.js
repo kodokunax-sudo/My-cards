@@ -2364,8 +2364,8 @@ function createMallShape(radiusX, radiusZ, innerRadiusX = null, innerRadiusZ = n
   const shape = new THREE.Shape();
   for (let i = 0; i <= steps; i++) {
     const point = mallOutlinePoint((i / steps) * TAU, radiusX, radiusZ, phase);
-    if (i === 0) shape.moveTo(point.x, point.z);
-    else shape.lineTo(point.x, point.z);
+    if (i === 0) shape.moveTo(point.x, -point.z);
+    else shape.lineTo(point.x, -point.z);
   }
   shape.closePath();
 
@@ -2373,8 +2373,8 @@ function createMallShape(radiusX, radiusZ, innerRadiusX = null, innerRadiusZ = n
     const hole = new THREE.Path();
     for (let i = steps; i >= 0; i--) {
       const point = mallOutlinePoint((i / steps) * TAU, innerRadiusX, innerRadiusZ, phase + 0.35, true);
-      if (i === steps) hole.moveTo(point.x, point.z);
-      else hole.lineTo(point.x, point.z);
+      if (i === steps) hole.moveTo(point.x, -point.z);
+      else hole.lineTo(point.x, -point.z);
     }
     hole.closePath();
     shape.holes.push(hole);
