@@ -2609,10 +2609,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     for (const z of [-58, -20, 20, 58]) {
       const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], signLight, { noCollider: true });
       strip.receiveShadow = false;
-      const light = new THREE.PointLight(0xffe6c6, 25, 64, 1.8);
-      light.position.set(0, y - 1.2, z);
-      light.castShadow = false;
-      mall.add(light);
+      if (z === -58 || z === 58) {
+        const light = new THREE.PointLight(0xffe6c6, 25, 64, 1.8);
+        light.position.set(0, y - 1.2, z);
+        light.castShadow = false;
+        mall.add(light);
+      }
     }
   }
 
@@ -2634,10 +2636,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     const bulb = addBox(mall, 'orbita-outdoor-light-fixture', [3.2, 0.45, 1.2], [x, 7.0, 115], signLight, { noCollider: true });
     pole.receiveShadow = false;
     bulb.receiveShadow = false;
-    const light = new THREE.PointLight(0xffe2b2, 16, 32, 1.8);
-    light.position.set(x, 6.8, 115);
-    light.castShadow = false;
-    mall.add(light);
+    if (Math.abs(x) === 62) {
+      const light = new THREE.PointLight(0xffe2b2, 16, 32, 1.8);
+      light.position.set(x, 6.8, 115);
+      light.castShadow = false;
+      mall.add(light);
+    }
   }
 
   // The teleport target is just outside the automatic doors, on the entrance apron.
