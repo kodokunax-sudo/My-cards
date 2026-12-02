@@ -9,7 +9,7 @@ import {
 
 const TERRAIN_WORKER_PROTOCOL = 3;
 const TAU = Math.PI * 2;
-const MALL_SITE = Object.freeze({ x: 520, z: -1250, baseY: 90, clearRadius: 220 });
+const MALL_SITE = Object.freeze({ x: 520, z: -1250, baseY: 28, clearRadius: 1420, fieldRadius: 1720 });
 const HILLS = [
   [-3050, -1950, 760, 78], [2380, -2380, 820, 108],
   [2820, 2180, 880, 94], [-3280, 2900, 730, 86],
@@ -717,7 +717,20 @@ function createBaseTerrainHeightFunction(routePoints) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
-    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(x - MALL_SITE.x, z - MALL_SITE.z));
+    const fieldX = x - MALL_SITE.x;
+    const fieldZ = z - MALL_SITE.z;
+    const hill = (cx, cz, rx, rz, peak) => peak * Math.exp(-0.5 * (
+      ((fieldX - cx) / rx) ** 2 + ((fieldZ - cz) / rz) ** 2
+    ));
+    const meadowHeight = 12 +
+      hill(-650, -300, 440, 380, 24) +
+      hill(600, -250, 500, 430, 22) +
+      hill(0, -1050, 380, 460, 17) +
+      (valueNoise(x / 420, z / 420, 211) - 0.5) * 5 +
+      (valueNoise(x / 760, z / 760, 223) - 0.5) * 3;
+    const fieldBlend = 1 - smoothstep(1150, MALL_SITE.fieldRadius, Math.hypot(fieldX, fieldZ));
+    height = THREE.MathUtils.lerp(height, meadowHeight, fieldBlend);
+    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(fieldX, fieldZ));
     height = THREE.MathUtils.lerp(height, MALL_SITE.baseY, mallBlend);
     return THREE.MathUtils.clamp(height, -65, 225);
   };
@@ -2502,6 +2515,115 @@ function addMallRingLevel(parent, options) {
   parent.add(roof);
 }
 
+
+function createWindFarm(scene, heightAt) {
+  const towerMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe7ecee, roughness: 0.72, metalness: 0.16,
+  });
+  const bladeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf4f6f5, roughness: 0.48, metalness: 0.08,
+  });
+  const nacelleMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9e0e2, roughness: 0.62, metalness: 0.2,
+  });
+  const concreteMaterial = new THREE.MeshStandardMaterial({
+    color: 0x777d78, roughness: 0.94,
+  });
+
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-1.8, 2.2);
+  bladeShape.lineTo(-1.45, 10);
+  bladeShape.lineTo(-0.82, 27);
+  bladeShape.lineTo(-0.38, 35);
+  bladeShape.lineTo(0.38, 35.5);
+  bladeShape.lineTo(0.92, 27);
+  bladeShape.lineTo(1.55, 9);
+  bladeShape.lineTo(1.85, 2.0);
+  bladeShape.closePath();
+  const bladeGeometry = new THREE.ShapeGeometry(bladeShape);
+
+  const specs = [
+    { x: -500, z: -1520, height: 116, length: 1, speed: 0.19, phase: 0.2 },
+    { x: 1510, z: -1610, height: 121, length: 1.03, speed: -0.17, phase: 1.1 },
+    { x: 560, z: -2590, height: 86, length: 0.76, speed: 0.23, phase: 2.0 },
+  ];
+  const rotors = [];
+  const turbines = [];
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const turbine = new THREE.Group();
+    turbine.name = "wind-farm-turbine-" + (i + 1);
+    turbine.position.set(spec.x, heightAt(spec.x, spec.z) ?? MALL_SITE.baseY, spec.z);
+
+    const foundation = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.2, 6.0, 0.9, 16),
+      concreteMaterial
+    );
+    foundation.name = "wind-turbine-foundation";
+    foundation.position.y = 0.45;
+    foundation.userData.noCollider = true;
+    foundation.receiveShadow = true;
+    turbine.add(foundation);
+
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.75 * spec.length, 3.8 * spec.length, spec.height, 18, 1),
+      towerMaterial
+    );
+    tower.name = "wind-turbine-tower";
+    tower.position.y = spec.height * 0.5 + 0.9;
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    turbine.add(tower);
+
+    const nacelle = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5 * spec.length, 4.7 * spec.length, 13 * spec.length),
+      nacelleMaterial
+    );
+    nacelle.name = "wind-turbine-nacelle";
+    nacelle.position.set(0, spec.height + 0.9, 3.0 * spec.length);
+    nacelle.castShadow = true;
+    nacelle.userData.noCollider = true;
+    turbine.add(nacelle);
+
+    const rotor = new THREE.Group();
+    rotor.name = "wind-turbine-rotor";
+    rotor.position.set(0, spec.height + 0.9, -4.1 * spec.length);
+
+    const hub = new THREE.Mesh(
+      new THREE.SphereGeometry(2.8 * spec.length, 18, 12),
+      bladeMaterial
+    );
+    hub.name = "wind-turbine-hub";
+    hub.userData.noCollider = true;
+    rotor.add(hub);
+
+    for (let bladeIndex = 0; bladeIndex < 3; bladeIndex++) {
+      const blade = new THREE.Mesh(bladeGeometry, bladeMaterial);
+      blade.name = "wind-turbine-blade-" + (bladeIndex + 1);
+      blade.rotation.z = bladeIndex * (Math.PI * 2 / 3);
+      blade.scale.setScalar(spec.length);
+      blade.castShadow = true;
+      blade.userData.noCollider = true;
+      rotor.add(blade);
+    }
+
+    turbine.add(rotor);
+    scene.add(turbine);
+    rotors.push({ rotor, speed: spec.speed, phase: spec.phase });
+    turbines.push(turbine);
+  }
+
+  return {
+    turbines,
+    update(time) {
+      for (const item of rotors) {
+        item.rotor.rotation.z = item.phase + time * item.speed;
+      }
+    },
+  };
+}
+
 function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   const mall = new THREE.Group();
   mall.name = 'orbita-shopping-center';
@@ -3042,6 +3164,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
 
   const mallBase = heightAt(MALL_SITE.x, MALL_SITE.z) ?? MALL_SITE.baseY;
   const shoppingCenter = createShoppingMall(scene, mallBase);
+  const windFarm = createWindFarm(scene, heightAt);
 
   const river = createRiver(scene, rnd, heightAt, analyticHeightAt, riverProfiles, streamer);
   const tributary = createTributary(scene, heightAt, analyticHeightAt, riverProfiles, streamer);
@@ -3151,6 +3274,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
   return {
     house: house.house,
     shoppingCenter,
+    windFarm,
     spawn: house.spawn,
     river,
     tributary,
@@ -3171,6 +3295,7 @@ export async function createWorld(scene, onProgress = () => {}, options = {}) {
       digging.syncMapCenter(playerPosition.x, playerPosition.z);
       river.waterMaterial.userData.setTime(time);
       tributary.waterMaterial.userData.setTime(time);
+      windFarm.update(time);
       streamTick++;
        if (mobileMode) {
          // Spread chunk construction over more frames on phones to avoid
