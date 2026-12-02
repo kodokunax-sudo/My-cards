@@ -106,6 +106,8 @@ function createBaseHeight(routePoints, grassRadius) {
       erosion = Math.max(erosion, channel * depth + shoulder * depth * 0.22);
     }
     height -= erosion * (1 - protectedFlat);
+    const mallBlend = 1 - smoothstep(188, 292, Math.hypot(x - 520, z + 1250));
+    height = lerp(height, 90, mallBlend);
     return clamp(height, -65, 225);
   };
 }
