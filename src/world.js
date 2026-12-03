@@ -3106,7 +3106,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     media: ['popcorn', 'headphones', 'disc', 'headphones'],
     home: ['vase', 'bowl', 'cup', 'lamp'],
     pets: ['bag', 'bowl', 'toy', 'can'],
-    shoes: ['shoe', 'shoe', 'shoe', 'box'],
+    shoes: ['shoe', 'shoe', 'shoe', 'shoe'],
     games: ['console', 'controller', 'headphones', 'laptop'],
     bakery: ['loaf', 'donut', 'cup', 'loaf'],
   };
