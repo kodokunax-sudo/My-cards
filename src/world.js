@@ -2954,6 +2954,17 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   shoeShape.quadraticCurveTo(0.42, -0.49, 0.2, -0.5);
   shoeShape.closePath();
 
+  const bookShape = new THREE.Shape();
+  bookShape.moveTo(-0.46, -0.5);
+  bookShape.quadraticCurveTo(-0.5, -0.5, -0.5, -0.44);
+  bookShape.lineTo(-0.5, 0.44);
+  bookShape.quadraticCurveTo(-0.5, 0.5, -0.44, 0.5);
+  bookShape.lineTo(0.44, 0.5);
+  bookShape.quadraticCurveTo(0.5, 0.5, 0.5, 0.44);
+  bookShape.lineTo(0.5, -0.44);
+  bookShape.quadraticCurveTo(0.5, -0.5, 0.44, -0.5);
+  bookShape.closePath();
+
   const controllerShape = new THREE.Shape();
   controllerShape.moveTo(-0.5, -0.12);
   controllerShape.quadraticCurveTo(-0.5, 0.25, -0.28, 0.28);
@@ -2970,7 +2981,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     box: new THREE.BoxGeometry(1, 1, 1),
     can: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
     bottle: makeCenteredLathe([[0.22,-0.5],[0.34,-0.42],[0.34,0.12],[0.23,0.23],[0.15,0.29],[0.15,0.46],[0.2,0.5]], 12),
-    book: new THREE.BoxGeometry(1, 1, 1),
+    book: makeExtrudedShape(bookShape, 0.16),
     produce: new THREE.SphereGeometry(0.5, 12, 10),
     ball: new THREE.SphereGeometry(0.5, 16, 12),
     shoe: makeExtrudedShape(shoeShape, 0.2, true),
