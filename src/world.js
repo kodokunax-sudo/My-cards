@@ -2969,6 +2969,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     dumbbell: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
     toy: new THREE.DodecahedronGeometry(0.5, 0),
     laptop: new THREE.BoxGeometry(1, 1, 1),
+    popcorn: new THREE.CylinderGeometry(0.5, 0.34, 1, 10),
+    disc: new THREE.CylinderGeometry(0.5, 0.5, 0.12, 16),
+    lamp: makeCenteredLathe([[0.08,-0.5],[0.12,-0.42],[0.12,0.12],[0.3,0.2],[0.42,0.48],[0.4,0.5]], 12),
   };
   const stockGroups = new Map();
   const stockCapacity = 2048;
@@ -3184,7 +3187,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-store-register-screen-' + id, [1.8, 1.15, 0.22],
       [side * 45.8, floorY + 2.05, z + 11], darkGlass, { noCollider: true });
 
-    if (theme === 'clothing' || theme === 'shoes') {
+    if (theme === 'clothing') {
       addBox(mall, 'orbita-store-clothing-rail-' + id, [0.32, 0.32, 18],
         [side * 77, floorY + 3.05, z], darkMetal);
       for (const rackZ of [-8, 8]) {
@@ -3195,17 +3198,30 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         addStock(colors[item % colors.length], side * 77, floorY + 2.35, z + (item - 3) * 2.1,
           1.0, 1.5, 0.38, 0, 'shirt');
       }
-      if (theme === 'shoes') {
-        for (let shelf = 0; shelf < 3; shelf++) {
-          for (let pair = 0; pair < 3; pair++) {
-            addStock(colors[(shelf + pair) % colors.length],
-              side * 94, floorY + 0.8 + shelf * 1.25, z + (pair - 1) * 4.5,
-              1.25, 0.5, 1.45, -Math.PI / 2, 'shoe');
-          }
-        }
-      }
       addMannequin(side * 94, floorY, z - 8, colors[0]);
       addMannequin(side * 94, floorY, z + 8, colors[1]);
+      addBox(mall, 'orbita-clothing-display-plinth-' + id, [8, 0.5, 5],
+        [side * 96, floorY + 0.45, z + 11], galleryTile);
+    }
+
+    if (theme === 'shoes') {
+      addBox(mall, 'orbita-shoe-display-rack-' + id, [0.65, 5.2, 22],
+        [side * 113, floorY + 2.9, z], darkMetal);
+      for (let shelf = 0; shelf < 3; shelf++) {
+        addBox(mall, 'orbita-shoe-display-shelf-' + id, [4.5, 0.2, 21],
+          [side * 110.2, floorY + 0.9 + shelf * 1.55, z], warmTile);
+        for (let pair = 0; pair < 4; pair++) {
+          addStock(colors[(shelf + pair) % colors.length],
+            side * (108.8 + (pair % 2) * 1.8), floorY + 1.25 + shelf * 1.55,
+            z + (pair - 1.5) * 4.2, 1.25, 0.5, 1.45, -Math.PI / 2, 'shoe');
+        }
+      }
+      for (let feature = 0; feature < 2; feature++) {
+        addBox(mall, 'orbita-shoe-showcase-base-' + id, [5.5, 0.5, 5.5],
+          [side * 93, floorY + 0.45, z + (feature ? 8 : -8)], galleryTile);
+        addStock(colors[(feature + 1) % colors.length], side * 93,
+          floorY + 1.0, z + (feature ? 8 : -8), 1.55, 0.62, 1.8, -Math.PI / 2, 'shoe');
+      }
     }
 
     if (theme === 'electronics' || theme === 'games' || theme === 'media') {
