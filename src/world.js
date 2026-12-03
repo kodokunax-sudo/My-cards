@@ -2887,30 +2887,108 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     }
   }
 
+  const makeCenteredLathe = (profile, segments = 12) => {
+    const points = profile.map(([radius, y]) => new THREE.Vector2(radius, y));
+    const geometry = new THREE.LatheGeometry(points, segments);
+    geometry.computeBoundingBox();
+    const center = geometry.boundingBox.getCenter(new THREE.Vector3());
+    geometry.translate(-center.x, -center.y, -center.z);
+    return geometry;
+  };
+  const makeExtrudedShape = (shape, depth = 0.2, rotateForShelf = false) => {
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth, steps: 1, bevelEnabled: true, bevelSegments: 2,
+      bevelSize: 0.035, bevelThickness: 0.025, curveSegments: 8,
+    });
+    if (rotateForShelf) geometry.rotateX(-Math.PI / 2);
+    geometry.computeBoundingBox();
+    const center = geometry.boundingBox.getCenter(new THREE.Vector3());
+    geometry.translate(-center.x, -center.y, -center.z);
+    return geometry;
+  };
+
+  const shirtShape = new THREE.Shape();
+  shirtShape.moveTo(-0.22, -0.5);
+  shirtShape.lineTo(0.22, -0.5);
+  shirtShape.lineTo(0.22, 0.12);
+  shirtShape.lineTo(0.34, 0.02);
+  shirtShape.lineTo(0.48, 0.25);
+  shirtShape.lineTo(0.28, 0.43);
+  shirtShape.lineTo(0.15, 0.30);
+  shirtShape.lineTo(-0.15, 0.30);
+  shirtShape.lineTo(-0.28, 0.43);
+  shirtShape.lineTo(-0.48, 0.25);
+  shirtShape.lineTo(-0.34, 0.02);
+  shirtShape.lineTo(-0.22, 0.12);
+  shirtShape.closePath();
+
+  const shoeShape = new THREE.Shape();
+  shoeShape.moveTo(-0.12, -0.5);
+  shoeShape.bezierCurveTo(-0.25, -0.34, -0.28, -0.12, -0.25, 0.08);
+  shoeShape.lineTo(-0.2, 0.34);
+  shoeShape.quadraticCurveTo(-0.17, 0.5, 0, 0.5);
+  shoeShape.quadraticCurveTo(0.18, 0.49, 0.2, 0.32);
+  shoeShape.lineTo(0.19, 0.06);
+  shoeShape.quadraticCurveTo(0.34, -0.18, 0.4, -0.34);
+  shoeShape.quadraticCurveTo(0.42, -0.49, 0.2, -0.5);
+  shoeShape.closePath();
+
+  const controllerShape = new THREE.Shape();
+  controllerShape.moveTo(-0.5, -0.12);
+  controllerShape.quadraticCurveTo(-0.5, 0.25, -0.28, 0.28);
+  controllerShape.lineTo(0.28, 0.28);
+  controllerShape.quadraticCurveTo(0.5, 0.25, 0.5, -0.12);
+  controllerShape.quadraticCurveTo(0.48, -0.46, 0.3, -0.43);
+  controllerShape.lineTo(0.12, -0.18);
+  controllerShape.lineTo(-0.12, -0.18);
+  controllerShape.lineTo(-0.3, -0.43);
+  controllerShape.quadraticCurveTo(-0.48, -0.46, -0.5, -0.12);
+  controllerShape.closePath();
+
   const stockGeometries = {
     box: new THREE.BoxGeometry(1, 1, 1),
-    can: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
-    bottle: new THREE.CylinderGeometry(0.36, 0.5, 1, 10),
+    can: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
+    bottle: makeCenteredLathe([[0.22,-0.5],[0.34,-0.42],[0.34,0.12],[0.23,0.23],[0.15,0.29],[0.15,0.46],[0.2,0.5]], 12),
     book: new THREE.BoxGeometry(1, 1, 1),
+    produce: new THREE.SphereGeometry(0.5, 12, 10),
+    ball: new THREE.SphereGeometry(0.5, 16, 12),
+    shoe: makeExtrudedShape(shoeShape, 0.2, true),
+    shirt: makeExtrudedShape(shirtShape, 0.18),
+    bag: new THREE.CylinderGeometry(0.38, 0.5, 1, 7),
+    cup: makeCenteredLathe([[0.22,-0.5],[0.32,-0.45],[0.42,0.5],[0.34,0.5]], 12),
+    jar: new THREE.CylinderGeometry(0.45, 0.45, 0.72, 12),
+    perfume: makeCenteredLathe([[0.25,-0.5],[0.38,-0.42],[0.38,0.22],[0.22,0.34],[0.16,0.43],[0.16,0.5]], 12),
+    lipstick: new THREE.CylinderGeometry(0.2, 0.22, 1, 10),
+    donut: new THREE.TorusGeometry(0.34, 0.14, 8, 14),
+    loaf: new THREE.SphereGeometry(0.5, 14, 10),
+    headphones: new THREE.TorusGeometry(0.34, 0.085, 8, 16),
+    controller: makeExtrudedShape(controllerShape, 0.18),
+    console: new THREE.BoxGeometry(1, 1, 1),
+    vase: makeCenteredLathe([[0.2,-0.5],[0.38,-0.3],[0.42,0.05],[0.25,0.34],[0.18,0.5]], 14),
+    bowl: makeCenteredLathe([[0.18,-0.22],[0.48,-0.22],[0.46,-0.04],[0.34,0.17],[0.22,0.2]], 14),
+    dumbbell: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
+    toy: new THREE.DodecahedronGeometry(0.5, 0),
+    laptop: new THREE.BoxGeometry(1, 1, 1),
   };
   const stockGroups = new Map();
-  const stockCapacity = 1024;
+  const stockCapacity = 2048;
   const stockPosition = new THREE.Vector3();
   const stockScale = new THREE.Vector3();
   const stockQuaternion = new THREE.Quaternion();
   const stockMatrix = new THREE.Matrix4();
   const stockUp = new THREE.Vector3(0, 1, 0);
+  const stockColor = new THREE.Color();
   const addStock = (color, x, y, z, width = 1.1, height = 1.15, depth = 1.15, yaw = 0, shape = 'box') => {
     const geometry = stockGeometries[shape] || stockGeometries.box;
-    const key = shape + ':' + String(color);
+    // One instanced draw per product shape, with per-instance colors.
+    const key = shape;
     let bucket = stockGroups.get(key);
     if (!bucket) {
       const material = new THREE.MeshStandardMaterial({
-        color, roughness: 0.72, metalness: 0.02,
+        color: 0xffffff, roughness: 0.62, metalness: 0.035,
       });
       const mesh = new THREE.InstancedMesh(geometry, material, stockCapacity);
       mesh.name = 'orbita-store-stock-' + key;
-      // Each visible product is an actual collision target, not a decoration.
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       bucket = { mesh, count: 0 };
@@ -2921,7 +2999,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     stockScale.set(width, height, depth);
     stockQuaternion.setFromAxisAngle(stockUp, yaw);
     stockMatrix.compose(stockPosition, stockQuaternion, stockScale);
-    bucket.mesh.setMatrixAt(bucket.count++, stockMatrix);
+    bucket.mesh.setMatrixAt(bucket.count, stockMatrix);
+    bucket.mesh.setColorAt(bucket.count, stockColor.setHex(color));
+    bucket.count++;
   };
 
   // Reuse a compact material palette so stocked shops stay inexpensive to render.
@@ -2941,6 +3021,52 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     shoes: [0x3e4549, 0x945f68, 0x6e8fa6, 0xe4ddca],
     games: [0x475f72, 0x9286aa, 0x69a4a4, 0xc87b65],
     bakery: [0xc0a067, 0xe4ddca, 0x92745b, 0x7d9a77],
+  };
+
+  const shopProductTypes = {
+    electronics: ['laptop', 'laptop', 'headphones', 'console', 'laptop'],
+    clothing: ['shirt', 'shirt', 'shirt', 'bag'],
+    grocery: ['produce', 'produce', 'bottle', 'can', 'bag'],
+    pharmacy: ['bottle', 'jar', 'perfume', 'box', 'bottle'],
+    cafe: ['cup', 'donut', 'loaf', 'cup'],
+    sport: ['ball', 'dumbbell', 'bottle', 'shoe'],
+    books: ['book', 'book', 'book', 'book'],
+    beauty: ['perfume', 'jar', 'lipstick', 'bottle'],
+    toys: ['toy', 'ball', 'toy', 'box'],
+    media: ['popcorn', 'headphones', 'disc', 'box'],
+    home: ['vase', 'bowl', 'cup', 'lamp'],
+    pets: ['bag', 'bowl', 'toy', 'can'],
+    shoes: ['shoe', 'shoe', 'shoe', 'box'],
+    games: ['console', 'controller', 'headphones', 'laptop'],
+    bakery: ['loaf', 'donut', 'cup', 'loaf'],
+  };
+  const shopProductSizes = {
+    box: [1.35, 1.2, 1.25],
+    can: [0.72, 1.28, 0.72],
+    bottle: [0.72, 1.55, 0.72],
+    book: [0.82, 1.28, 0.34],
+    produce: [0.95, 0.95, 0.95],
+    ball: [1.05, 1.05, 1.05],
+    shoe: [1.35, 0.58, 1.55],
+    shirt: [1.25, 1.48, 0.42],
+    bag: [1.0, 1.38, 0.88],
+    cup: [0.72, 0.9, 0.72],
+    jar: [0.9, 0.82, 0.9],
+    perfume: [0.72, 1.25, 0.72],
+    lipstick: [0.34, 1.08, 0.34],
+    donut: [0.95, 0.52, 0.95],
+    loaf: [1.28, 0.72, 0.88],
+    headphones: [1.08, 1.0, 0.38],
+    controller: [1.25, 0.62, 0.8],
+    console: [1.35, 0.75, 1.0],
+    vase: [0.95, 1.32, 0.95],
+    bowl: [1.0, 0.5, 1.0],
+    dumbbell: [1.45, 0.52, 0.52],
+    toy: [0.9, 0.95, 0.9],
+    laptop: [1.45, 0.28, 1.12],
+    lamp: [0.8, 1.35, 0.8],
+    popcorn: [0.85, 1.25, 0.85],
+    disc: [0.95, 0.12, 0.95],
   };
 
   const addMannequin = (x, floorY, z, color) => {
@@ -3008,23 +3134,20 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       const shelfY = [1.0, 2.55, 4.1][shelfIndex];
       addBox(mall, 'orbita-store-shelf-board-' + id, [5.0, 0.24, 29],
         [side * 110.1, floorY + shelfY, z], warmTile);
+      const productTypes = shopProductTypes[theme] || shopProductTypes.grocery;
       for (let item = 0; item < 8; item++) {
         for (let lane = 0; lane < 2; lane++) {
           const color = colors[(item + shelfIndex * 2 + lane) % colors.length];
-          const isBook = theme === 'books';
-          const liquidGoods = ['grocery', 'pharmacy', 'cafe', 'bakery', 'beauty', 'pets'].includes(theme);
-          const shape = isBook ? 'book'
-            : liquidGoods ? ((item + shelfIndex + lane) % 3 === 0 ? 'bottle' : 'can')
-            : ((item + shelfIndex + lane) % 5 === 0 ? 'can' : 'box');
-          const itemWidth = isBook ? 1.8 : 1.65;
-          const itemHeight = isBook ? 0.68 : shape === 'bottle' ? 1.62 : shape === 'can' ? 1.28 : 1.25;
-          const itemDepth = isBook ? 1.3 : 1.9;
+          const shape = productTypes[(item + shelfIndex * 2 + lane) % productTypes.length];
+          const dimensions = shopProductSizes[shape] || shopProductSizes.box;
           const x = side * (108.8 + lane * 2.2);
           const itemZ = z + (item - 3.5) * 3.15;
+          const yaw = shape === 'shoe' ? -Math.PI / 2
+            : shape === 'book' ? (item % 2 ? 0.08 : -0.08)
+            : ((item + lane) % 3 - 1) * 0.035;
           addStock(
-            color, x, floorY + shelfY + 0.12 + itemHeight * 0.5, itemZ,
-            itemWidth, itemHeight, itemDepth,
-            ((item + lane) % 3 - 1) * 0.04, shape
+            color, x, floorY + shelfY + 0.12 + dimensions[1] * 0.5, itemZ,
+            dimensions[0], dimensions[1], dimensions[2], yaw, shape
           );
         }
       }
@@ -3035,18 +3158,22 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       [side * 79, floorY + 0.675, z], warmTile);
     addBox(mall, 'orbita-store-display-top-' + id, [13.5, 0.2, 6.5],
       [side * 79, floorY + 1.25, z], lightTrim);
+    const islandProducts = shopProductTypes[theme] || shopProductTypes.grocery;
     for (let row = 0; row < 2; row++) {
       for (let item = 0; item < 4; item++) {
         const color = colors[(item + row * 2) % colors.length];
-        const shape = ['grocery', 'pharmacy', 'cafe', 'bakery', 'beauty'].includes(theme)
-          ? (item % 2 === 0 ? 'bottle' : 'can') : 'box';
-        const itemHeight = shape === 'bottle' ? 1.25 : 1.0;
+        const shape = islandProducts[(item + row * 2 + 1) % islandProducts.length];
+        const dimensions = shopProductSizes[shape] || shopProductSizes.box;
+        const scale = shape === 'shoe' ? 0.78 : 0.86;
+        const width = Math.min(dimensions[0] * scale, 2.2);
+        const height = dimensions[1] * scale;
+        const depth = Math.min(dimensions[2] * scale, 2.0);
         addStock(
           color,
           side * (79 + (row === 0 ? -3.2 : 3.2)),
-          floorY + 1.35 + itemHeight * 0.5,
+          floorY + 1.35 + height * 0.5,
           z + (item - 1.5) * 1.35,
-          1.25, itemHeight, 1.05, 0, shape
+          width, height, depth, shape === 'shoe' ? -Math.PI / 2 : 0, shape
         );
       }
     }
@@ -3065,8 +3192,17 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
           [side * 77, floorY + 1.55, z + rackZ], darkMetal);
       }
       for (let item = 0; item < 7; item++) {
-        addStock(colors[item % colors.length], side * 77, floorY + 2.0, z + (item - 3) * 2.1,
-          0.9, 2.0, 0.28);
+        addStock(colors[item % colors.length], side * 77, floorY + 2.35, z + (item - 3) * 2.1,
+          1.0, 1.5, 0.38, 0, 'shirt');
+      }
+      if (theme === 'shoes') {
+        for (let shelf = 0; shelf < 3; shelf++) {
+          for (let pair = 0; pair < 3; pair++) {
+            addStock(colors[(shelf + pair) % colors.length],
+              side * 94, floorY + 0.8 + shelf * 1.25, z + (pair - 1) * 4.5,
+              1.25, 0.5, 1.45, -Math.PI / 2, 'shoe');
+          }
+        }
       }
       addMannequin(side * 94, floorY, z - 8, colors[0]);
       addMannequin(side * 94, floorY, z + 8, colors[1]);
@@ -3083,6 +3219,93 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
           [side * 93.55, floorY + 3.1, screenZ], new THREE.MeshBasicMaterial({
             color: screen === 1 ? 0x6f9fc0 : 0x52788c,
           }), { noCollider: true });
+        if (theme === 'electronics') {
+          addStock(0x263e50, side * 94, floorY + 1.05, screenZ, 1.45, 0.24, 1.1, 0, 'laptop');
+          addStock(0x547b9b, side * 94, floorY + 1.35, screenZ + 1.35, 0.5, 0.95, 0.22, 0, 'console');
+          addStock(0x252c31, side * 94, floorY + 1.25, screenZ - 1.35, 0.85, 0.85, 0.35, 0, 'headphones');
+        } else if (theme === 'games') {
+          addStock(0x303a49, side * 94, floorY + 1.0, screenZ, 1.2, 0.5, 0.9, 0, 'controller');
+          addStock(0x526d92, side * 94, floorY + 1.6, screenZ + 1.25, 1.25, 0.72, 0.95, 0, 'console');
+        } else {
+          addStock(0x8c4c28, side * 94, floorY + 1.2, screenZ, 0.85, 1.15, 0.85, 0, 'popcorn');
+          addStock(0x343b43, side * 94, floorY + 1.25, screenZ - 1.45, 0.95, 0.95, 0.35, 0, 'headphones');
+        }
+      }
+    }
+
+    if (theme === 'grocery') {
+      // Fresh-produce crates and cold display units distinguish the supermarket.
+      for (let crate = 0; crate < 3; crate++) {
+        const crateZ = z + (crate - 1) * 8;
+        addBox(mall, 'orbita-grocery-crate-' + id, [7, 1.1, 5],
+          [side * 91, floorY + 0.75, crateZ], warmTile);
+        for (let fruit = 0; fruit < 5; fruit++) {
+          addStock([0xc9573b,0xd7a13e,0x67934f,0x9e493d][(fruit + crate) % 4],
+            side * (90 + (fruit % 2) * 1.6), floorY + 1.55,
+            crateZ + (fruit - 2) * 0.85, 0.72, 0.72, 0.72, 0, 'produce');
+        }
+      }
+      addBox(mall, 'orbita-grocery-chiller-' + id, [5, 5.2, 22],
+        [side * 104, floorY + 2.9, z], facade);
+      addBox(mall, 'orbita-grocery-chiller-glass-' + id, [0.18, 4.1, 20],
+        [side * 101.4, floorY + 3.5, z], glass);
+    }
+
+    if (theme === 'pharmacy') {
+      // A pharmacy counter and illuminated first-aid cross.
+      addBox(mall, 'orbita-pharmacy-counter-' + id, [11, 1.15, 4],
+        [side * 73, floorY + 0.75, z + 10], lightTrim);
+      addBox(mall, 'orbita-pharmacy-cross-v-' + id, [0.9, 3.2, 0.35],
+        [side * 116.1, floorY + 6.0, z - 8], signLight, { noCollider: true });
+      addBox(mall, 'orbita-pharmacy-cross-h-' + id, [2.8, 0.9, 0.35],
+        [side * 116.1, floorY + 6.0, z - 8], signLight, { noCollider: true });
+    }
+
+    if (theme === 'beauty') {
+      // Vanity mirror and a long illuminated cosmetic counter.
+      addBox(mall, 'orbita-beauty-vanity-counter-' + id, [14, 1.0, 4.5],
+        [side * 91, floorY + 0.7, z + 10], warmTile);
+      addBox(mall, 'orbita-beauty-mirror-frame-' + id, [0.55, 5.4, 10],
+        [side * 112, floorY + 4.2, z - 8], darkMetal);
+      addBox(mall, 'orbita-beauty-mirror-' + id, [0.18, 4.7, 9.2],
+        [side * 111.65, floorY + 4.2, z - 8], glass);
+    }
+
+    if (theme === 'sport') {
+      addBox(mall, 'orbita-sport-rack-' + id, [8, 3.8, 2.2],
+        [side * 95, floorY + 2.3, z], darkMetal);
+      for (let ball = 0; ball < 4; ball++) {
+        addStock([0xd64b36,0xf0e6d3,0x3e668c,0x58a36f][ball],
+          side * 95, floorY + 0.85 + (ball % 2) * 1.55, z + (ball - 1.5) * 2.0,
+          1.1, 1.1, 1.1, 0, 'ball');
+      }
+    }
+
+    if (theme === 'toys') {
+      addBox(mall, 'orbita-toy-display-table-' + id, [13, 0.7, 5],
+        [side * 91, floorY + 0.6, z + 11], warmTile);
+      for (let toy = 0; toy < 6; toy++) {
+        addStock([0xe16a4d,0x61a5b3,0xe2ba55,0x8a78ba][toy % 4],
+          side * (87 + (toy % 2) * 2.1), floorY + 1.35 + (toy % 3) * 0.35,
+          z + (toy - 2.5) * 1.55, 0.85, 0.85, 0.85, 0, 'toy');
+      }
+    }
+
+    if (theme === 'home') {
+      addBox(mall, 'orbita-home-display-pedestal-' + id, [8, 0.65, 8],
+        [side * 94, floorY + 0.55, z + 10], galleryTile);
+      addStock(0x71928b, side * 94, floorY + 1.65, z + 10, 0.95, 1.55, 0.95, 0, 'vase');
+      addStock(0xe4c89e, side * 94 - side * 2, floorY + 1.5, z + 10, 0.85, 1.2, 0.85, 0, 'lamp');
+      addStock(0x9b806d, side * 94 + side * 2, floorY + 1.35, z + 10, 1.1, 0.6, 1.1, 0, 'bowl');
+    }
+
+    if (theme === 'pets') {
+      addBox(mall, 'orbita-pet-display-base-' + id, [12, 0.8, 5],
+        [side * 93, floorY + 0.65, z + 11], warmTile);
+      for (let item = 0; item < 3; item++) {
+        addStock([0xb68756,0x6a8f69,0xb7a06c][item],
+          side * 93, floorY + 1.7, z + (item - 1) * 3,
+          1.0, 1.35, 1.0, 0, 'bag');
       }
     }
 
@@ -3096,7 +3319,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
           [side * 65, floorY + 0.55, tableZ], facade);
         addBox(mall, 'orbita-cafe-chair-back-' + id, [2.2, 2.0, 0.3],
           [side * 65, floorY + 1.65, tableZ], darkMetal);
-        addStock(0xf0e5d4, side * 75, floorY + 1.52, tableZ, 0.48, 0.52, 0.48);
+        addStock(0xf0e5d4, side * 75, floorY + 1.62, tableZ, 0.72, 0.9, 0.72, 0, 'cup');
+        addStock(0xb77b43, side * 75 + side * 1.4, floorY + 1.55, tableZ + 1.1,
+          0.82, 0.42, 0.82, 0, 'donut');
       }
     }
   };
@@ -3114,6 +3339,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   for (const bucket of stockGroups.values()) {
     bucket.mesh.count = bucket.count;
     bucket.mesh.instanceMatrix.needsUpdate = true;
+    if (bucket.mesh.instanceColor) bucket.mesh.instanceColor.needsUpdate = true;
     bucket.mesh.computeBoundingSphere();
     mall.add(bucket.mesh);
   }
