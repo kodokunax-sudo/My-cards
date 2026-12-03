@@ -2845,8 +2845,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   }
   addBox(mall, 'orbita-atrium-glass-roof', [72, 0.55, 176], [0, 20.05, 0], glass, { noCollider: true });
 
-  // Two identical stair flights. A hidden walkable ramp beneath the treads
-  // keeps movement continuous, while the visible steps have a precise 10 m rise.
+  // Two identical stair flights with measured tread and riser dimensions.
   const stairRise = 10 / 24;
   const stairRun = 36;
   const stairTread = stairRun / 24;
@@ -2859,26 +2858,16 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     color: 0x465159, roughness: 0.34, metalness: 0.58,
   });
   for (const side of [-1, 1]) {
-    const ramp = addBox(
-      mall,
-      'orbita-stair-walkable-core-' + side,
-      [stairRun, 0.7, 14],
-      [side * (18 + stairRun / 2), 4.863, 0],
-      galleryTile,
-      { walkable: true, noCollider: true, receiveShadow: true }
-    );
-    ramp.rotation.z = side * stairAngle;
-
     for (let step = 0; step < 24; step++) {
       const stepHeight = stairRise * (step + 1);
       const stepCenterX = side * (18 + (step + 0.5) * stairTread);
       const tread = addBox(
         mall,
         'orbita-stair-step-' + side + '-' + step,
-        [stairTread + 0.025, stepHeight, 14],
+        [stairTread, stepHeight, 14],
         [stepCenterX, stairBaseY + stepHeight * 0.5, 0],
         galleryTile,
-        { noCollider: true, receiveShadow: true }
+        { walkable: true, noCollider: true, receiveShadow: true }
       );
       tread.castShadow = true;
 
@@ -2890,9 +2879,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
     // Continuous handrails with evenly spaced vertical supports on both sides.
     for (const edge of [-1, 1]) {
-      const railZ = edge * 7.75;
+      const railZ = edge * 6.65;
       const rail = addBox(mall, 'orbita-stair-handrail-' + side + '-' + edge,
-        [stairRun + 0.35, 0.22, 0.22],
+        [stairRun + 0.15, 0.22, 0.22],
         [side * (18 + stairRun / 2), stairBaseY + 6.12, railZ],
         stairRailMaterial, { noCollider: true });
       rail.rotation.z = side * stairAngle;
@@ -3108,13 +3097,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     electronics: ['phone', 'laptop', 'headphones', 'console', 'laptop'],
     clothing: ['shirt', 'shirt', 'shirt', 'bag'],
     grocery: ['produce', 'produce', 'bottle', 'can', 'bag'],
-    pharmacy: ['bottle', 'jar', 'perfume', 'box', 'bottle'],
+    pharmacy: ['bottle', 'jar', 'perfume', 'bottle', 'jar'],
     cafe: ['cup', 'donut', 'loaf', 'cup'],
     sport: ['ball', 'dumbbell', 'bottle', 'shoe'],
     books: ['book', 'book', 'book', 'book'],
     beauty: ['perfume', 'jar', 'lipstick', 'bottle'],
-    toys: ['toy', 'ball', 'toy', 'box'],
-    media: ['popcorn', 'headphones', 'disc', 'box'],
+    toys: ['toy', 'ball', 'toy', 'controller'],
+    media: ['popcorn', 'headphones', 'disc', 'headphones'],
     home: ['vase', 'bowl', 'cup', 'lamp'],
     pets: ['bag', 'bowl', 'toy', 'can'],
     shoes: ['shoe', 'shoe', 'shoe', 'box'],
