@@ -2722,7 +2722,26 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       walkable: true, noCollider: true,
     });
 
-  const makeTextSign = (text, width, height, secondary = '') => {
+  const shopAccentColors = {
+    electronics: 0x24536d, clothing: 0x8e4d68, grocery: 0x47754f,
+    pharmacy: 0x3f8b86, cafe: 0x855b3d, sport: 0x315e86,
+    books: 0x6d4e3e, beauty: 0x9c5e87, toys: 0xc36a43,
+    media: 0x3e465f, home: 0x8a7554, pets: 0x64804e,
+    shoes: 0x42494f, games: 0x55468a, bakery: 0xa9773f,
+  };
+  const shopAccentMaterials = new Map();
+  const getShopAccentMaterial = (theme) => {
+    if (!shopAccentMaterials.has(theme)) {
+      const color = shopAccentColors[theme] ?? 0x40525c;
+      shopAccentMaterials.set(theme, new THREE.MeshStandardMaterial({
+        color, emissive: color, emissiveIntensity: 0.045,
+        roughness: 0.44, metalness: 0.16,
+      }));
+    }
+    return shopAccentMaterials.get(theme);
+  };
+
+  const makeTextSign = (text, width, height, secondary = '', accent = '#263d49') => {
     const canvas = document.createElement('canvas');
     canvas.width = 768;
     canvas.height = 192;
@@ -2730,7 +2749,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     if (context) {
       context.fillStyle = '#17232b';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      context.fillStyle = '#263d49';
+      context.fillStyle = accent;
       context.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
       context.strokeStyle = '#c9d4d4';
       context.lineWidth = 5;
@@ -2756,11 +2775,13 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   };
 
   const signMaterials = new Map();
-  const getShopSignMaterial = (label) => {
-    if (!signMaterials.has(label)) {
-      signMaterials.set(label, makeTextSign(label, 22, 4));
+  const getShopSignMaterial = (label, theme) => {
+    const key = theme + ':' + label;
+    if (!signMaterials.has(key)) {
+      const hex = (shopAccentColors[theme] ?? 0x40525c).toString(16).padStart(6, '0');
+      signMaterials.set(key, makeTextSign(label, 22, 4, '', '#' + hex));
     }
-    return signMaterials.get(label);
+    return signMaterials.get(key);
   };
 
   // A solid, ordinary rectangular building. The entire ground floor is open
@@ -2969,6 +2990,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     dumbbell: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
     toy: new THREE.DodecahedronGeometry(0.5, 0),
     laptop: new THREE.BoxGeometry(1, 1, 1),
+    phone: new THREE.BoxGeometry(1, 1, 1),
     popcorn: new THREE.CylinderGeometry(0.5, 0.34, 1, 10),
     disc: new THREE.CylinderGeometry(0.5, 0.5, 0.12, 16),
     lamp: makeCenteredLathe([[0.08,-0.5],[0.12,-0.42],[0.12,0.12],[0.3,0.2],[0.42,0.48],[0.4,0.5]], 12),
@@ -3027,7 +3049,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   };
 
   const shopProductTypes = {
-    electronics: ['laptop', 'laptop', 'headphones', 'console', 'laptop'],
+    electronics: ['phone', 'laptop', 'headphones', 'console', 'laptop'],
     clothing: ['shirt', 'shirt', 'shirt', 'bag'],
     grocery: ['produce', 'produce', 'bottle', 'can', 'bag'],
     pharmacy: ['bottle', 'jar', 'perfume', 'box', 'bottle'],
@@ -3067,6 +3089,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     dumbbell: [1.45, 0.52, 0.52],
     toy: [0.9, 0.95, 0.9],
     laptop: [1.45, 0.28, 1.12],
+    phone: [0.48, 0.9, 0.18],
     lamp: [0.8, 1.35, 0.8],
     popcorn: [0.85, 1.25, 0.85],
     disc: [0.95, 0.12, 0.95],
@@ -3107,11 +3130,12 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
     const signHeight = 2.8;
     const signY = floorY + 8.0;
+    const accentMaterial = getShopAccentMaterial(theme);
     const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, signHeight + 0.35, 36],
-      [frontX, signY, z], darkMetal, { noCollider: true });
+      [frontX, signY, z], accentMaterial, { noCollider: true });
     fascia.receiveShadow = false;
 
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(23, signHeight), getShopSignMaterial(label));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(23, signHeight), getShopSignMaterial(label, theme));
     sign.name = 'orbita-shop-sign-' + id;
     sign.position.set(frontX - side * 0.55, signY, z);
     sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -3237,6 +3261,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
           }), { noCollider: true });
         if (theme === 'electronics') {
           addStock(0x263e50, side * 94, floorY + 1.05, screenZ, 1.45, 0.24, 1.1, 0, 'laptop');
+          addStock(0x25313c, side * 94, floorY + 1.2, screenZ + 0.9, 0.48, 0.9, 0.18, 0, 'phone');
           addStock(0x547b9b, side * 94, floorY + 1.35, screenZ + 1.35, 0.5, 0.95, 0.22, 0, 'console');
           addStock(0x252c31, side * 94, floorY + 1.25, screenZ - 1.35, 0.85, 0.85, 0.35, 0, 'headphones');
         } else if (theme === 'games') {
@@ -3275,6 +3300,45 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         [side * 116.1, floorY + 6.0, z - 8], signLight, { noCollider: true });
       addBox(mall, 'orbita-pharmacy-cross-h-' + id, [2.8, 0.9, 0.35],
         [side * 116.1, floorY + 6.0, z - 8], signLight, { noCollider: true });
+    }
+
+    if (theme === 'books') {
+      // A reading table and featured front-facing books make it a bookshop,
+      // not another shelf aisle filled with identical blocks.
+      addBox(mall, 'orbita-bookshop-reading-table-' + id, [12, 0.85, 6],
+        [side * 94, floorY + 0.65, z + 10], warmTile);
+      for (let display = 0; display < 4; display++) {
+        addStock(colors[display % colors.length], side * (91 + (display % 2) * 5),
+          floorY + 1.45, z + 8 + Math.floor(display / 2) * 3.2,
+          0.82, 1.28, 0.34, (display % 2 ? 0.12 : -0.12), 'book');
+      }
+      addBox(mall, 'orbita-bookshop-feature-shelf-' + id, [0.7, 5.2, 20],
+        [side * 113, floorY + 2.8, z], darkMetal);
+    }
+
+    if (theme === 'cafe') {
+      // Coffee machine, grinder and service counter.
+      addBox(mall, 'orbita-cafe-espresso-machine-' + id, [5.5, 3.4, 2.8],
+        [side * 99, floorY + 2.2, z - 10], darkMetal);
+      addBox(mall, 'orbita-cafe-machine-face-' + id, [5.0, 1.35, 0.16],
+        [side * 99, floorY + 2.65, z - 8.55], facade);
+      for (let group = 0; group < 3; group++) {
+        addStock(0xc9a477, side * 99 + (group - 1) * 1.35,
+          floorY + 4.0, z - 8.5, 0.72, 0.36, 0.72, 0, 'cup');
+      }
+    }
+
+    if (theme === 'bakery') {
+      // Glass pastry case with several distinct loaves and pastries.
+      addBox(mall, 'orbita-bakery-display-base-' + id, [14, 1.1, 5.2],
+        [side * 94, floorY + 0.75, z + 10], warmTile);
+      addBox(mall, 'orbita-bakery-display-glass-' + id, [0.16, 2.8, 5.0],
+        [side * 87, floorY + 2.65, z + 10], glass);
+      for (let pastry = 0; pastry < 5; pastry++) {
+        addStock(pastry % 2 ? 0xb77b43 : 0xd4a15f,
+          side * (91 + (pastry % 2) * 2.0), floorY + 1.75,
+          z + 8 + pastry * 0.9, 1.0, 0.62, 0.8, 0, pastry % 2 ? 'donut' : 'loaf');
+      }
     }
 
     if (theme === 'beauty') {
