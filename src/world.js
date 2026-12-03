@@ -2889,8 +2889,8 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       for (const step of [0, 4, 8, 12, 16, 20, 23]) {
         const stepTop = stairBaseY + stairRise * (step + 1);
         const post = addBox(mall, 'orbita-stair-rail-post-' + side + '-' + edge + '-' + step,
-          [0.2, 1.25, 0.2],
-          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.625, railZ],
+          [0.2, 0.8, 0.2],
+          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.4, railZ],
           stairRailMaterial, { noCollider: true });
         post.castShadow = true;
       }
