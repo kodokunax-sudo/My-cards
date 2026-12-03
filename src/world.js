@@ -2847,7 +2847,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   // Two identical stair flights with measured tread and riser dimensions.
   const stairRise = 10 / 56;
-  const stairRun = 36;
+  const stairRun = 20;
   const stairTread = stairRun / 56;
   const stairBaseY = 0.2;
   const stairAngle = Math.asin(10 / stairRun);
@@ -2860,7 +2860,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   for (const side of [-1, 1]) {
     for (let step = 0; step < 56; step++) {
       const stepHeight = stairRise * (step + 1);
-      const stepCenterX = side * (18 + (step + 0.5) * stairTread);
+      const stepCenterX = side * (34 + (step + 0.5) * stairTread);
       const tread = addBox(
         mall,
         'orbita-stair-step-' + side + '-' + step,
@@ -2873,7 +2873,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
       addBox(mall, 'orbita-stair-nosing-' + side + '-' + step,
         [0.13, 0.065, 14.08],
-        [side * (18 + step * stairTread + 0.075), stairBaseY + stepHeight - 0.025, 0],
+        [side * (34 + step * stairTread + 0.075), stairBaseY + stepHeight - 0.025, 0],
         stairEdgeMaterial, { noCollider: true });
     }
 
@@ -2882,7 +2882,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
       const railZ = edge * 6.65;
       const rail = addBox(mall, 'orbita-stair-handrail-' + side + '-' + edge,
         [stairRun + 0.15, 0.22, 0.22],
-        [side * (18 + stairRun / 2), stairBaseY + 6.12, railZ],
+        [side * (34 + stairRun / 2), stairBaseY + 6.12, railZ],
         stairRailMaterial, { noCollider: true });
       rail.rotation.z = side * stairAngle;
 
@@ -2890,7 +2890,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         const stepTop = stairBaseY + stairRise * (step + 1);
         const post = addBox(mall, 'orbita-stair-rail-post-' + side + '-' + edge + '-' + step,
           [0.2, 0.92, 0.2],
-          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.46, railZ],
+          [side * (34 + (step + 0.5) * stairTread), stepTop + 0.46, railZ],
           stairRailMaterial, { noCollider: true });
         post.castShadow = true;
       }
