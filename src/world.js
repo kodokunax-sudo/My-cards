@@ -2812,7 +2812,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   addBox(mall, 'orbita-entrance-canopy', [62, 1.8, 12], [0, 17.2, 91], darkMetal, { castShadow: true });
   addBox(mall, 'orbita-entrance-canopy-underlight', [49, 0.28, 8.5], [0, 16.15, 91], ceilingLightMaterial);
   for (const x of [-18, 18]) {
-    const entranceLamp = new THREE.PointLight(0xffe6ca, 28, 30, 2.0);
+    const entranceLamp = new THREE.PointLight(0xffe6ca, 84, 30, 2.0);
     entranceLamp.position.set(x, 14.0, 94);
     entranceLamp.castShadow = false;
     mall.add(entranceLamp);
@@ -3160,7 +3160,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         ceilingLightMaterial, { noCollider: true });
       fixture.receiveShadow = false;
     }
-    const shopInteriorLight = new THREE.PointLight(0xffe8d4, 42, 48, 2.0);
+    const shopInteriorLight = new THREE.PointLight(0xffe8d4, 126, 48, 2.0);
     shopInteriorLight.position.set(side * 78, floorY + 7.2, z);
     shopInteriorLight.castShadow = false;
     mall.add(shopInteriorLight);
@@ -3481,7 +3481,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     if (z < 0) pylon.rotation.y = Math.PI;
     pylon.userData.noCollider = true;
     mall.add(pylon);
-    const pylonLight = new THREE.PointLight(0xcceaff, 4, 13, 2.0);
+    const pylonLight = new THREE.PointLight(0xcceaff, 12, 13, 2.0);
     pylonLight.position.set(0, 4.5, z);
     pylonLight.castShadow = false;
     mall.add(pylonLight);
@@ -3509,7 +3509,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     for (const z of [-60, -20, 20, 60]) {
       const strip = addBox(mall, 'orbita-atrium-ceiling-light', [39, 0.28, 2.0], [0, y, z], ceilingLightMaterial, { noCollider: true });
       strip.receiveShadow = false;
-      const light = new THREE.PointLight(0xffe6c6, 58, 76, 2.0);
+      const light = new THREE.PointLight(0xffe6c6, 174, 76, 2.0);
       light.position.set(0, y - 1.2, z);
       light.castShadow = false;
       mall.add(light);
@@ -3594,7 +3594,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     pole.receiveShadow = false;
     bulb.receiveShadow = false;
     if (Math.abs(x) === 62) {
-      const light = new THREE.PointLight(0xffe2b2, 16, 32, 1.8);
+      const light = new THREE.PointLight(0xffe2b2, 48, 32, 1.8);
       light.position.set(x, 6.8, 115);
       light.castShadow = false;
       mall.add(light);
