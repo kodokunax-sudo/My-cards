@@ -2840,27 +2840,72 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.2, side * 89, 0, galleryTile);
     addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.2, side * 45, 50, galleryTile);
     addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.2, side * 45, -50, galleryTile);
-    for (const edge of [-1, 1]) {
-      addBox(mall, 'orbita-upper-ramp-opening-railing-' + side + '-' + edge,
-        [18, 1.25, 0.3], [side * 45, 11.28, edge * 12], darkMetal);
-    }
     addBox(mall, 'orbita-upper-roof-' + side, [86, 0.9, 176], [side * 81, 20.25, 0], darkMetal, { noCollider: true });
     addBox(mall, 'orbita-upper-roof-inner-trim-' + side, [2, 0.5, 174], [side * 36.5, 19.8, 0], lightTrim, { noCollider: true });
   }
   addBox(mall, 'orbita-atrium-glass-roof', [72, 0.55, 176], [0, 20.05, 0], glass, { noCollider: true });
 
-  // A simple, walkable ramp on each side connects the ground floor with the
-  // upper shop gallery. It is intentionally broad and not a staircase puzzle.
+  // Two identical stair flights. A hidden walkable ramp beneath the treads
+  // keeps movement continuous, while the visible steps have a precise 10 m rise.
+  const stairRise = 10 / 24;
+  const stairRun = 36;
+  const stairTread = stairRun / 24;
+  const stairBaseY = 0.2;
+  const stairAngle = Math.asin(10 / stairRun);
+  const stairEdgeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe9e0d0, roughness: 0.38, metalness: 0.08,
+  });
+  const stairRailMaterial = new THREE.MeshStandardMaterial({
+    color: 0x465159, roughness: 0.34, metalness: 0.58,
+  });
   for (const side of [-1, 1]) {
     const ramp = addBox(
       mall,
-      'orbita-upper-floor-ramp-' + side,
-      [37, 0.7, 14],
-      [side * 36.5, 4.863, 0],
+      'orbita-stair-walkable-core-' + side,
+      [stairRun, 0.7, 14],
+      [side * (18 + stairRun / 2), 4.863, 0],
       galleryTile,
       { walkable: true, noCollider: true, receiveShadow: true }
     );
-    ramp.rotation.z = side * Math.asin(10 / 37);
+    ramp.rotation.z = side * stairAngle;
+
+    for (let step = 0; step < 24; step++) {
+      const stepHeight = stairRise * (step + 1);
+      const stepCenterX = side * (18 + (step + 0.5) * stairTread);
+      const tread = addBox(
+        mall,
+        'orbita-stair-step-' + side + '-' + step,
+        [stairTread + 0.025, stepHeight, 14],
+        [stepCenterX, stairBaseY + stepHeight * 0.5, 0],
+        galleryTile,
+        { noCollider: true, receiveShadow: true }
+      );
+      tread.castShadow = true;
+
+      addBox(mall, 'orbita-stair-nosing-' + side + '-' + step,
+        [0.13, 0.065, 14.08],
+        [side * (18 + step * stairTread + 0.075), stairBaseY + stepHeight - 0.025, 0],
+        stairEdgeMaterial, { noCollider: true });
+    }
+
+    // Continuous handrails with evenly spaced vertical supports on both sides.
+    for (const edge of [-1, 1]) {
+      const railZ = edge * 7.75;
+      const rail = addBox(mall, 'orbita-stair-handrail-' + side + '-' + edge,
+        [stairRun + 0.35, 0.22, 0.22],
+        [side * (18 + stairRun / 2), stairBaseY + 6.12, railZ],
+        stairRailMaterial, { noCollider: true });
+      rail.rotation.z = side * stairAngle;
+
+      for (const step of [0, 4, 8, 12, 16, 20, 23]) {
+        const stepTop = stairBaseY + stairRise * (step + 1);
+        const post = addBox(mall, 'orbita-stair-rail-post-' + side + '-' + edge + '-' + step,
+          [0.2, 1.25, 0.2],
+          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.625, railZ],
+          stairRailMaterial, { noCollider: true });
+        post.castShadow = true;
+      }
+    }
   }
 
   // Sixteen furnished stores with distinct signs, shelves, counters and stock.
@@ -3165,18 +3210,20 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     shopInteriorLight.castShadow = false;
     mall.add(shopInteriorLight);
 
-    // Three perfectly aligned shelves with products on two depth rows.
-    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 5.8, 28],
-      [side * 115.1, floorY + 2.95, z], darkMetal);
-    for (let shelfIndex = 0; shelfIndex < 3; shelfIndex++) {
-      const shelfY = [1.0, 2.55, 4.1][shelfIndex];
+    // Four high, straight shelf levels on the rear wall, filled in two rows.
+    addBox(mall, 'orbita-store-shelf-back-' + id, [0.55, 7.2, 28],
+      [side * 115.1, floorY + 3.7, z], darkMetal);
+    const rearShelfLevels = [0.95, 2.35, 3.75, 5.15];
+    const productTypes = shopProductTypes[theme] || shopProductTypes.grocery;
+    for (let shelfIndex = 0; shelfIndex < rearShelfLevels.length; shelfIndex++) {
+      const shelfY = rearShelfLevels[shelfIndex];
       addBox(mall, 'orbita-store-shelf-board-' + id, [5.0, 0.24, 29],
         [side * 110.1, floorY + shelfY, z], warmTile);
-      const productTypes = shopProductTypes[theme] || shopProductTypes.grocery;
       for (let item = 0; item < 8; item++) {
         for (let lane = 0; lane < 2; lane++) {
-          const color = colors[(item + shelfIndex * 2 + lane) % colors.length];
-          const shape = productTypes[(item + shelfIndex * 2 + lane) % productTypes.length];
+          const productIndex = item + shelfIndex * 3 + lane;
+          const color = colors[productIndex % colors.length];
+          const shape = productTypes[productIndex % productTypes.length];
           const dimensions = shopProductSizes[shape] || shopProductSizes.box;
           const x = side * (108.8 + lane * 2.2);
           const itemZ = z + (item - 3.5) * 3.15;
@@ -3186,6 +3233,40 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
           addStock(
             color, x, floorY + shelfY + 0.12 + dimensions[1] * 0.5, itemZ,
             dimensions[0], dimensions[1], dimensions[2], yaw, shape
+          );
+        }
+      }
+    }
+
+    // Two additional side-wall gondolas per shop. Each has four levels,
+    // straight uprights and a full row of the shop's own merchandise.
+    for (const edge of [-1, 1]) {
+      const shelfZ = z + edge * 16.8;
+      addBox(mall, 'orbita-store-side-shelf-back-' + id + '-' + edge,
+        [24, 6.4, 0.28], [side * 84, floorY + 3.35, z + edge * 18.55], darkMetal);
+      for (const uprightX of [-12, 0, 12]) {
+        addBox(mall, 'orbita-store-side-shelf-upright-' + id + '-' + edge,
+          [0.24, 6.25, 0.24],
+          [side * (84 + uprightX), floorY + 3.25, shelfZ], darkMetal);
+      }
+      for (let shelfIndex = 0; shelfIndex < 4; shelfIndex++) {
+        const shelfY = [0.95, 2.35, 3.75, 5.15][shelfIndex];
+        addBox(mall, 'orbita-store-side-shelf-board-' + id + '-' + edge,
+          [24, 0.22, 1.2], [side * 84, floorY + shelfY, shelfZ], warmTile);
+        for (let item = 0; item < 7; item++) {
+          const productIndex = item + shelfIndex * 2 + (edge > 0 ? 1 : 0);
+          const shape = productTypes[productIndex % productTypes.length];
+          const dimensions = shopProductSizes[shape] || shopProductSizes.box;
+          const width = Math.min(dimensions[0] * 0.72, 1.75);
+          const height = Math.min(dimensions[1] * 0.82, 1.5);
+          const depth = Math.min(dimensions[2] * 0.72, 0.92);
+          addStock(
+            colors[productIndex % colors.length],
+            side * (84 + (item - 3) * 3.1),
+            floorY + shelfY + 0.11 + height * 0.5,
+            shelfZ,
+            width, height, depth,
+            shape === 'shoe' ? -Math.PI / 2 : 0, shape
           );
         }
       }
