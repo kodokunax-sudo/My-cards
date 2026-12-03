@@ -2846,9 +2846,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   addBox(mall, 'orbita-atrium-glass-roof', [72, 0.55, 176], [0, 20.05, 0], glass, { noCollider: true });
 
   // Two identical stair flights with measured tread and riser dimensions.
-  const stairRise = 10 / 24;
+  const stairRise = 10 / 56;
   const stairRun = 36;
-  const stairTread = stairRun / 24;
+  const stairTread = stairRun / 56;
   const stairBaseY = 0.2;
   const stairAngle = Math.asin(10 / stairRun);
   const stairEdgeMaterial = new THREE.MeshStandardMaterial({
@@ -2858,7 +2858,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     color: 0x465159, roughness: 0.34, metalness: 0.58,
   });
   for (const side of [-1, 1]) {
-    for (let step = 0; step < 24; step++) {
+    for (let step = 0; step < 56; step++) {
       const stepHeight = stairRise * (step + 1);
       const stepCenterX = side * (18 + (step + 0.5) * stairTread);
       const tread = addBox(
@@ -2886,11 +2886,11 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
         stairRailMaterial, { noCollider: true });
       rail.rotation.z = side * stairAngle;
 
-      for (const step of [0, 4, 8, 12, 16, 20, 23]) {
+      for (const step of [0, 8, 16, 24, 32, 40, 48, 55]) {
         const stepTop = stairBaseY + stairRise * (step + 1);
         const post = addBox(mall, 'orbita-stair-rail-post-' + side + '-' + edge + '-' + step,
-          [0.2, 0.8, 0.2],
-          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.4, railZ],
+          [0.2, 0.92, 0.2],
+          [side * (18 + (step + 0.5) * stairTread), stepTop + 0.46, railZ],
           stairRailMaterial, { noCollider: true });
         post.castShadow = true;
       }
