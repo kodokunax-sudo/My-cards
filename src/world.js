@@ -3546,9 +3546,10 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   }
 
   // Quiet columns and ceiling lights make the main atrium read as a real mall.
-  for (const x of [-31, 31]) {
-    for (const z of [-66, -22, 22, 66]) {
-      addBox(mall, 'orbita-atrium-column', [1.05, 19.3, 1.05],
+  for (const x of [-32, 32]) {
+    // Columns sit on shop-divider lines, never in the middle of a doorway.
+    for (const z of [-80, -40, 0, 40, 80]) {
+      addBox(mall, 'orbita-atrium-column', [0.95, 19.3, 0.95],
         [x, 9.65, z], facade, { castShadow: true });
     }
   }
@@ -3606,13 +3607,9 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   directory.userData.noCollider = true;
   mall.add(directory);
 
-  for (const side of [-1, 1]) {
-    // Two straight glass runs leave one deliberate opening for the ramp.
-    for (const z of [-47, 47]) {
-      addBox(mall, 'orbita-upper-glass-balustrade', [0.35, 1.15, 80],
-        [side * 54.1, 11.0, z], glass);
-    }
-  }
+  // The shop fronts open directly to the upper gallery. Long glass runs
+  // previously crossed the shop footprints and looked like walls inside stores.
+  // Stair flights keep their own handrails, so no extra panels are placed here.
 
   // Warm ceiling coves, recessed downlights and brighter shopfront lighting.
   for (let floorIndex = 0; floorIndex < 2; floorIndex++) {
