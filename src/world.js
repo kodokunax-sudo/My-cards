@@ -2950,11 +2950,11 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   ];
 
   const shopWallHeight = 9.5;
-  const shopFrontPlaneX = 35.5;
   const shopBackInnerPlaneX = 116.65;
-  const shopPartitionDepth = shopBackInnerPlaneX - shopFrontPlaneX;
-  const shopPartitionCenterX = (shopBackInnerPlaneX + shopFrontPlaneX) * 0.5;
   for (const level of shopLevels) {
+    const shopFrontPlaneX = level.floorY > 5 ? 54.1 : 35.5;
+    const shopPartitionDepth = shopBackInnerPlaneX - shopFrontPlaneX;
+    const shopPartitionCenterX = (shopBackInnerPlaneX + shopFrontPlaneX) * 0.5;
     for (const side of [-1, 1]) {
       for (const boundaryZ of [-80, -40, 0, 40, 80]) {
         addBox(mall, 'orbita-shop-partition-wall',
@@ -3180,7 +3180,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   const addShop = (side, shop, floorY, id) => {
     const { z, label, theme } = shop;
-    const frontX = side * 35.5;
+    const frontX = side * (floorY > 5 ? 54.1 : 35.5);
     const colors = shopPalettes[theme] || shopPalettes.books;
 
     addBox(mall, 'orbita-shop-back-wall-' + id, [0.7, shopWallHeight, 40],
@@ -3607,9 +3607,16 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   directory.userData.noCollider = true;
   mall.add(directory);
 
-  // The shop fronts open directly to the upper gallery. Long glass runs
-  // previously crossed the shop footprints and looked like walls inside stores.
-  // Stair flights keep their own handrails, so no extra panels are placed here.
+  // Guardrails sit on the actual edge of the upper-gallery walkways.
+  // The central opening (z = -12..12) remains clear for both stair flights.
+  for (const side of [-1, 1]) {
+    for (const z of [-50, 50]) {
+      addBox(mall, 'orbita-upper-gallery-edge-glass', [0.24, 1.15, 76],
+        [side * 36.1, 10.95, z], glass);
+      addBox(mall, 'orbita-upper-gallery-edge-cap', [0.34, 0.14, 76],
+        [side * 36.1, 11.60, z], darkMetal);
+    }
+  }
 
   // Warm ceiling coves, recessed downlights and brighter shopfront lighting.
   for (let floorIndex = 0; floorIndex < 2; floorIndex++) {
