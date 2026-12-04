@@ -2533,6 +2533,11 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     transparent: true, opacity: 0.48, depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const storeFrontGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xd9edf1, roughness: 0.14, metalness: 0.025,
+    transparent: true, opacity: 0.24, depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   const darkGlass = new THREE.MeshPhysicalMaterial({
     color: 0x263d4c, emissive: 0x10232e, emissiveIntensity: 0.45,
     roughness: 0.2, metalness: 0.22, transparent: true,
@@ -2743,26 +2748,30 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
 
   const makeTextSign = (text, width, height, secondary = '', accent = '#263d49') => {
     const canvas = document.createElement('canvas');
-    canvas.width = 768;
-    canvas.height = 192;
+    const aspect = THREE.MathUtils.clamp(width / Math.max(0.1, height), 0.5, 10);
+    canvas.width = 1024;
+    canvas.height = Math.max(128, Math.round(canvas.width / aspect));
     const context = canvas.getContext('2d');
     if (context) {
+      const w = canvas.width;
+      const h = canvas.height;
       context.fillStyle = '#17232b';
-      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillRect(0, 0, w, h);
       context.fillStyle = accent;
-      context.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
+      context.fillRect(8, 8, w - 16, h - 16);
       context.strokeStyle = '#c9d4d4';
-      context.lineWidth = 5;
-      context.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+      context.lineWidth = Math.max(3, h * 0.025);
+      context.strokeRect(10, 10, w - 20, h - 20);
       context.textAlign = 'center';
       context.textBaseline = 'middle';
       context.fillStyle = '#f2f4ef';
-      context.font = 'bold 70px Arial, sans-serif';
-      context.fillText(text, 384, secondary ? 75 : 98, 700);
+      const mainSize = Math.max(20, Math.min(w * 0.095, h * (secondary ? 0.34 : 0.46)));
+      context.font = 'bold ' + Math.round(mainSize) + 'px Arial, sans-serif';
+      context.fillText(text, w * 0.5, secondary ? h * 0.39 : h * 0.52, w - 60);
       if (secondary) {
         context.fillStyle = '#c9d7d8';
-        context.font = '30px Arial, sans-serif';
-        context.fillText(secondary, 384, 145, 700);
+        context.font = 'bold ' + Math.round(Math.max(16, Math.min(w * 0.044, h * 0.19))) + 'px Arial, sans-serif';
+        context.fillText(secondary, w * 0.5, h * 0.76, w - 60);
       }
     }
     const texture = new THREE.CanvasTexture(canvas);
@@ -2779,7 +2788,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     const key = theme + ':' + label;
     if (!signMaterials.has(key)) {
       const hex = (shopAccentColors[theme] ?? 0x40525c).toString(16).padStart(6, '0');
-      signMaterials.set(key, makeTextSign(label, 22, 4, '', '#' + hex));
+      signMaterials.set(key, makeTextSign(label, 19, 2.25, '', '#' + hex));
     }
     return signMaterials.get(key);
   };
@@ -2840,57 +2849,65 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addFloor(mall, 'orbita-upper-gallery-main-' + side, 70, 174, 10.2, side * 89, 0, galleryTile);
     addFloor(mall, 'orbita-upper-gallery-front-' + side, 18, 76, 10.2, side * 45, 50, galleryTile);
     addFloor(mall, 'orbita-upper-gallery-back-' + side, 18, 76, 10.2, side * 45, -50, galleryTile);
-    addBox(mall, 'orbita-upper-roof-' + side, [86, 0.9, 176], [side * 81, 20.25, 0], darkMetal, { noCollider: true });
+    addBox(mall, 'orbita-upper-roof-' + side, [89, 0.9, 176], [side * 80, 20.25, 0], darkMetal, { noCollider: true });
     addBox(mall, 'orbita-upper-roof-inner-trim-' + side, [2, 0.5, 174], [side * 36.5, 19.8, 0], lightTrim, { noCollider: true });
   }
   addBox(mall, 'orbita-atrium-glass-roof', [72, 0.55, 176], [0, 20.05, 0], glass, { noCollider: true });
 
-  // Two identical stair flights with measured tread and riser dimensions.
-  const stairRise = 10 / 56;
+  // Two matching stair flights. One extruded stepped profile per flight keeps
+  // every tread and riser on the same measured grid, without overlapping boxes.
+  const stairSteps = 48;
+  const stairRise = 10 / stairSteps;
   const stairRun = 20;
-  const stairTread = stairRun / 56;
+  const stairTread = stairRun / stairSteps;
   const stairBaseY = 0.2;
-  const stairAngle = Math.asin(10 / stairRun);
+  const stairAngle = Math.atan(10 / stairRun);
   const stairEdgeMaterial = new THREE.MeshStandardMaterial({
-    color: 0xe9e0d0, roughness: 0.38, metalness: 0.08,
+    color: 0xe9e0d0, roughness: 0.42, metalness: 0.06,
+    side: THREE.DoubleSide,
   });
   const stairRailMaterial = new THREE.MeshStandardMaterial({
     color: 0x465159, roughness: 0.34, metalness: 0.58,
   });
   for (const side of [-1, 1]) {
-    for (let step = 0; step < 56; step++) {
-      const stepHeight = stairRise * (step + 1);
-      const stepCenterX = side * (34 + (step + 0.5) * stairTread);
-      const tread = addBox(
-        mall,
-        'orbita-stair-step-' + side + '-' + step,
-        [stairTread, stepHeight, 14],
-        [stepCenterX, stairBaseY + stepHeight * 0.5, 0],
-        galleryTile,
-        { walkable: true, noCollider: true, receiveShadow: true }
-      );
-      tread.castShadow = true;
-
-      addBox(mall, 'orbita-stair-nosing-' + side + '-' + step,
-        [0.13, 0.065, 14.08],
-        [side * (34 + step * stairTread + 0.075), stairBaseY + stepHeight - 0.025, 0],
-        stairEdgeMaterial, { noCollider: true });
+    const stairProfile = new THREE.Shape();
+    stairProfile.moveTo(0, 0);
+    stairProfile.lineTo(stairRun, 0);
+    stairProfile.lineTo(stairRun, 10);
+    for (let step = stairSteps - 1; step >= 0; step--) {
+      stairProfile.lineTo((step + 1) * stairTread, (step + 1) * stairRise);
+      stairProfile.lineTo(step * stairTread, (step + 1) * stairRise);
+      stairProfile.lineTo(step * stairTread, step * stairRise);
     }
+    stairProfile.closePath();
+    const stairGeometry = new THREE.ExtrudeGeometry(stairProfile, {
+      depth: 13.6, steps: 1, bevelEnabled: false, curveSegments: 1,
+    });
+    stairGeometry.scale(side, 1, 1);
+    stairGeometry.computeVertexNormals();
+    const stair = new THREE.Mesh(stairGeometry, stairEdgeMaterial);
+    stair.name = 'orbita-stair-flight-' + side;
+    stair.position.set(side * 34, stairBaseY, -6.8);
+    stair.castShadow = true;
+    stair.receiveShadow = true;
+    stair.userData.walkable = true;
+    stair.userData.noCollider = true;
+    mall.add(stair);
 
-    // Continuous handrails with evenly spaced vertical supports on both sides.
+    // Slim continuous handrails, with supports tied to the same tread positions.
     for (const edge of [-1, 1]) {
-      const railZ = edge * 6.65;
+      const railZ = edge * 6.45;
       const rail = addBox(mall, 'orbita-stair-handrail-' + side + '-' + edge,
-        [stairRun + 0.15, 0.22, 0.22],
-        [side * (34 + stairRun / 2), stairBaseY + 6.12, railZ],
+        [stairRun + 0.24, 0.20, 0.20],
+        [side * (34 + stairRun / 2), stairBaseY + 5 + 1.12, railZ],
         stairRailMaterial, { noCollider: true });
       rail.rotation.z = side * stairAngle;
 
-      for (const step of [0, 8, 16, 24, 32, 40, 48, 55]) {
+      for (const step of [0, 6, 12, 18, 24, 30, 36, 42, 47]) {
         const stepTop = stairBaseY + stairRise * (step + 1);
         const post = addBox(mall, 'orbita-stair-rail-post-' + side + '-' + edge + '-' + step,
-          [0.2, 0.92, 0.2],
-          [side * (34 + (step + 0.5) * stairTread), stepTop + 0.46, railZ],
+          [0.16, 1.1, 0.16],
+          [side * (34 + (step + 0.5) * stairTread), stepTop + 0.55, railZ],
           stairRailMaterial, { noCollider: true });
         post.castShadow = true;
       }
@@ -2933,11 +2950,17 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   ];
 
   const shopWallHeight = 9.5;
+  const shopFrontPlaneX = 35.5;
+  const shopBackInnerPlaneX = 116.65;
+  const shopPartitionDepth = shopBackInnerPlaneX - shopFrontPlaneX;
+  const shopPartitionCenterX = (shopBackInnerPlaneX + shopFrontPlaneX) * 0.5;
   for (const level of shopLevels) {
     for (const side of [-1, 1]) {
       for (const boundaryZ of [-80, -40, 0, 40, 80]) {
-        addBox(mall, 'orbita-shop-partition-wall', [80, shopWallHeight, 0.7],
-          [side * 78, level.floorY + shopWallHeight * 0.5, boundaryZ], concrete);
+        addBox(mall, 'orbita-shop-partition-wall',
+          [shopPartitionDepth, shopWallHeight, 0.7],
+          [side * shopPartitionCenterX, level.floorY + shopWallHeight * 0.5, boundaryZ],
+          concrete);
       }
     }
   }
@@ -3163,29 +3186,46 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-shop-back-wall-' + id, [0.7, shopWallHeight, 40],
       [side * 117, floorY + shopWallHeight * 0.5, z], concrete);
 
-    // Glass display panes frame a wide, unobstructed shop entrance.
+    // Every store uses the same measured storefront module. The central 8 m
+    // opening stays unobstructed; glazed bays and mullions align to the 40 m shop grid.
     for (const paneSide of [-1, 1]) {
-      addBox(mall, 'orbita-shop-window-' + id, [0.5, 6.1, 8.5],
-        [frontX, floorY + 3.3, z + paneSide * 11], glass);
+      addBox(mall, 'orbita-shop-window-' + id, [0.18, 5.55, 9.4],
+        [frontX, floorY + 3.0, z + paneSide * 11.1], storeFrontGlass);
     }
-    addBox(mall, 'orbita-shop-door-frame-' + id + '-left', [0.8, 6.2, 0.7],
-      [frontX, floorY + 3.3, z - 6.0], darkMetal);
-    addBox(mall, 'orbita-shop-door-frame-' + id + '-right', [0.8, 6.2, 0.7],
-      [frontX, floorY + 3.3, z + 6.0], darkMetal);
+    for (const frameZ of [-16.2, -6.1, 6.1, 16.2]) {
+      addBox(mall, 'orbita-shop-front-mullion-' + id, [0.30, 6.0, 0.30],
+        [frontX, floorY + 3.1, z + frameZ], darkMetal);
+    }
+    addBox(mall, 'orbita-shop-front-transom-' + id, [0.34, 0.24, 33.2],
+      [frontX, floorY + 6.05, z], darkMetal);
+    addBox(mall, 'orbita-shop-front-threshold-' + id, [0.42, 0.12, 33.2],
+      [frontX, floorY + 0.12, z], darkMetal);
 
-    const signHeight = 2.8;
-    const signY = floorY + 8.0;
+    // Glass door leaves are parked open to the sides, leaving a broad clear passage.
+    for (const doorSide of [-1, 1]) {
+      addBox(mall, 'orbita-shop-open-door-' + id + '-' + doorSide,
+        [0.14, 5.25, 1.45],
+        [frontX - side * 0.24, floorY + 2.85, z + doorSide * 5.0],
+        storeFrontGlass, { noCollider: true });
+    }
+
+    const signHeight = 2.25;
+    const signY = floorY + 7.75;
     const accentMaterial = getShopAccentMaterial(theme);
-    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.8, signHeight + 0.35, 36],
-      [frontX, signY, z], accentMaterial, { noCollider: true });
+    const fascia = addBox(mall, 'orbita-shop-fascia-' + id, [0.38, signHeight, 23.5],
+      [frontX - side * 0.12, signY, z], accentMaterial, { noCollider: true });
     fascia.receiveShadow = false;
 
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(23, signHeight), getShopSignMaterial(label, theme));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(19, signHeight), getShopSignMaterial(label, theme));
     sign.name = 'orbita-shop-sign-' + id;
-    sign.position.set(frontX - side * 0.55, signY, z);
+    sign.position.set(frontX - side * 0.34, signY, z);
     sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
     sign.userData.noCollider = true;
     mall.add(sign);
+
+    const signGlow = addBox(mall, 'orbita-shop-sign-light-' + id, [0.16, 0.09, 19.5],
+      [frontX - side * 0.26, floorY + 6.56, z], ceilingLightMaterial, { noCollider: true });
+    signGlow.receiveShadow = false;
 
     // Three ceiling fixtures follow the same centreline as the store module.
     for (const fixtureZ of [-10, 0, 10]) {
@@ -3506,9 +3546,10 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   }
 
   // Quiet columns and ceiling lights make the main atrium read as a real mall.
-  for (const x of [-27, 27]) {
-    for (const z of [-65, -22, 22, 65]) {
-      addBox(mall, 'orbita-atrium-column', [1.8, 19, 1.8], [x, 9.5, z], facade, { castShadow: true });
+  for (const x of [-31, 31]) {
+    for (const z of [-66, -22, 22, 66]) {
+      addBox(mall, 'orbita-atrium-column', [1.05, 19.3, 1.05],
+        [x, 9.65, z], facade, { castShadow: true });
     }
   }
 
@@ -3545,7 +3586,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
     addBox(mall, 'orbita-wayfinding-pylon-base', [2.4, 0.65, 2.4],
       [0, 0.53, z], darkMetal);
     const pylon = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5.2),
-      makeTextSign(z < 0 ? 'ВЫХОД' : 'ОРБИТА', 12, 5, 'ЭТАЖИ · МАГАЗИНЫ'));
+      makeTextSign(z < 0 ? 'ВЫХОД' : 'ОРБИТА', 3.2, 5.2, 'ЭТАЖИ · МАГАЗИНЫ'));
     pylon.name = 'orbita-wayfinding-pylon';
     pylon.position.set(0, 4.0, z < 0 ? z + 1.35 : z - 1.35);
     if (z < 0) pylon.rotation.y = Math.PI;
@@ -3558,7 +3599,7 @@ function createShoppingMall(scene, baseY = MALL_SITE.baseY) {
   }
   addBox(mall, 'orbita-directory-kiosk-base', [4.6, 2.8, 3.6],
     [0, 1.6, 68], darkMetal);
-  const directoryMaterial = makeTextSign('КАРТА ЦЕНТРА', 26, 5, 'МАГАЗИНЫ · КАФЕ · СЕРВИСЫ');
+  const directoryMaterial = makeTextSign('КАРТА ЦЕНТРА', 20, 4.2, 'МАГАЗИНЫ · КАФЕ · СЕРВИСЫ');
   const directory = new THREE.Mesh(new THREE.PlaneGeometry(20, 4.2), directoryMaterial);
   directory.name = 'orbita-directory-kiosk-screen';
   directory.position.set(0, 4.9, 66.05);
